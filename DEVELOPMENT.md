@@ -41,9 +41,10 @@ Capacidades implementadas:
 - **2 modos RAG:** `tool` (default, `SearchKnowledgeBase` tool, agentic/multi-hop) e `inject` (`ContextInjector`, classic RAG); ambos consumen el mismo contrato `Retriever`.
 - **Extractores:** PDF, DOCX, XLSX, HTML, Markdown, TXT, CSV y URL (fetch + `HtmlExtractor`).
 - Streaming (`RagAgent::stream()`, SSE en el API), citations por título de documento, conversation persistence con `ConsistentConversationStore`, `UsageStats` + pricing estimado, multi-tenancy (`tenant_id` nullable en cada tabla), HTTP API opcional, MCP server opcional.
+- **API de RAG con API keys:** superficie `{prefix}/v1` (`ask`, `ask/stream`, `search`) autenticada por token (`Authorization: Bearer` o `X-Api-Key`), con keys scoped a colecciones por tenant. Solo se persiste el hash SHA-256; el token se muestra una vez al crearlo/rotarlo. Gestión vía `ai-kit:key` y el resource de Filament.
 - **Settings resolver con DB sobre `.env`:** `AiSettings` es la source of truth; `AiProviderResolver::applyToConfig()` publica los valores efectivos en config en cada request.
 
-Tests: **92 passed / 319 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
+Tests: **120 passed / 439 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
 
 ## 5. Estructura del código
 
@@ -52,7 +53,7 @@ src/
 ├── AiKitServiceProvider.php      # bindings, comandos, migraciones, API, MCP, publish
 ├── Agents/                       # RagAgent (prompt/stream, provider, instructions, tenant)
 ├── Chunking/                     # RecursiveTextChunker (sentence-aware)
-├── Console/                      # 10 comandos ai-kit:*
+├── Console/                      # 11 comandos ai-kit:*
 ├── Contracts/                    # Chunker, Embedder, Retriever, TextExtractor, VectorIndex
 ├── Conversations/                # ConsistentConversationStore
 ├── Data/                         # DTOs (resultados de chat/search)
@@ -60,20 +61,22 @@ src/
 ├── Enums/                        # DocumentStatus (pending|processing|indexed|failed)
 ├── Extraction/                   # ExtractorManager + extractors por tipo
 ├── Facades/                      # AiKit (withTenant)
-├── Http/Controllers/             # Chat, Collection, Conversation, Usage
+├── Http/Controllers/             # Chat, Collection, Conversation, Usage, ApiKey
+├── Http/Middleware/              # AuthenticateApiKey (Bearer / X-Api-Key)
 ├── Ingestion/                    # IngestionService + Jobs/ (ExtractText, ChunkDocument, EmbedChunks)
 ├── Mcp/ + Mcp/Tools/             # AiKitServer + search/ask/list/ingest tools
-├── Models/ + Models/Concerns/    # Collection, Document, Chunk, AiSettings
+├── Models/ + Models/Concerns/    # Collection, Document, Chunk, AiSettings, ApiKey
 ├── Pipeline/                     # orquestación del pipeline de ingesta
 ├── Retrieval/                    # AbstractRetriever, SqliteVecRetriever, PgVectorRetriever
-├── Services/                     # ChatService, CollectionService, DocumentService
+├── Services/                     # ChatService, CollectionService, DocumentService, ApiKeyService
 ├── Support/                      # AiProviderResolver, AiSettings, UsageStats, helpers
 └── Tools/                        # SearchKnowledgeBase y herramientas del agente
 config/ai-kit.php                 # toda la configuración con overrides env()
-database/migrations/              # 4 migraciones (collections, documents, chunks, settings)
+database/migrations/              # 6 migraciones (collections, documents, chunks, settings, api_keys)
 resources/samples/                # 3 docs de demo (markdown)
 resources/stubs/                  # SupportAgent.php.stub
-routes/api.php                    # endpoints HTTP opcionales
+routes/api.php                    # endpoints HTTP opcionales (guard dela app)
+routes/api-key.php                # endpoints RAG autenticados por API key ({prefix}/v1)
 tests/                            # Pest.php, TestCase, Feature/, Unit/, Support/
 ```
 
@@ -100,14 +103,14 @@ Clases clave y su rol:
 | `AI_KIT_MODE` | `tool` | `tool` (agentic) o `inject` (classic) |
 | `AI_KIT_RETRIEVER` | `sqlite` | `sqlite` o `pgvector` |
 | `AI_KIT_TENANCY` | `false` | Activa scoping por `tenant_id` |
-| `AI_KIT_API` | `false` | Publica el HTTP API (`api/ai-kit`, `auth:sanctum` por defecto) |
+| `AI_KIT_API` | `false` | Publica el HTTP API (`api/ai-kit`, guard de la app) y la superficie `/v1` autenticada por API key |
 | `AI_KIT_MCP` | `false` | Registra el MCP server (stdio; `AI_KIT_MCP_WEB=true` suma HTTP) |
 | `AI_KIT_SETTINGS` | `true` | Expone la página de AI settings del plugin Filament |
 | `AI_KIT_APPLY_TO_SDK` | `true` | Publica `ai.default` / `ai.default_for_embeddings` globales del SDK |
 | `AI_KIT_SQLITE_VEC_PATH` | _(none)_ | Path absoluto de la extensión loadable `vec1`; sin ella, cosine scan PHP |
 | `AI_KIT_DB_CONNECTION` | _(null)_ | Conexión de los modelos ai-kit (null = default) |
 
-Otras variables relevantes: `AI_KIT_COLLECTION`, `AI_KIT_AGENT`, `AI_KIT_STREAMING`, `AI_KIT_MAX_STEPS`, `AI_KIT_CHUNK_SIZE`/`AI_KIT_CHUNK_OVERLAP`, `AI_KIT_TOP_K`/`AI_KIT_MIN_SCORE`, `AI_KIT_PGVECTOR_INDEX`, `AI_KIT_QUEUE`/`AI_KIT_EMBED_BATCH`, `AI_KIT_EMBED_CACHE`/`AI_KIT_EMBED_TIMEOUT`, `AI_KIT_API_PREFIX`, `AI_KIT_MCP_HANDLE`/`AI_KIT_MCP_WEB_ROUTE`/`AI_KIT_MCP_COLLECTION`, `AI_KIT_DASHBOARD`/`AI_KIT_TOKEN_USAGE` y los defaults de UI `AI_KIT_UI_CITATIONS`/`AI_KIT_UI_HISTORY`.
+Otras variables relevantes: `AI_KIT_COLLECTION`, `AI_KIT_AGENT`, `AI_KIT_STREAMING`, `AI_KIT_MAX_STEPS`, `AI_KIT_CHUNK_SIZE`/`AI_KIT_CHUNK_OVERLAP`, `AI_KIT_TOP_K`/`AI_KIT_MIN_SCORE`, `AI_KIT_PGVECTOR_INDEX`, `AI_KIT_QUEUE`/`AI_KIT_EMBED_BATCH`, `AI_KIT_EMBED_CACHE`/`AI_KIT_EMBED_TIMEOUT`, `AI_KIT_API_PREFIX`, `AI_KIT_API_KEY_PREFIX`/`AI_KIT_API_KEY_HEADER`/`AI_KIT_API_KEY_TOUCH_INTERVAL`/`AI_KIT_API_KEY_MAX_ATTEMPTS`/`AI_KIT_API_KEY_DECAY_MINUTES`, `AI_KIT_MCP_HANDLE`/`AI_KIT_MCP_WEB_ROUTE`/`AI_KIT_MCP_COLLECTION`, `AI_KIT_DASHBOARD`/`AI_KIT_TOKEN_USAGE` y los defaults de UI `AI_KIT_UI_CITATIONS`/`AI_KIT_UI_HISTORY`.
 
 ### Local models
 
@@ -155,6 +158,9 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 | `ai-kit:chat {collection?} {--agent=}` | REPL de chat grounded |
 | `ai-kit:conversation {action=list\|show} {id?} {--json}` | Log de conversaciones + tokens |
 | `ai-kit:stats {--days=30} {--json}` | Docs/chunks/tokens/costo |
+| `ai-kit:key {action=list\|new\|show\|rotate\|revoke\|delete} {name?} {--collection=*} {--expires=} {--tenant=} {--json}` | Admin de API keys del RAG HTTP API |
+
+**API keys:** `ApiKeyService` (singleton) es la única vía de creación/rotación: genera `aik_` + `Str::random(48)`, persiste `hash('sha256', $token)` y el prefijo visible, y devuelve el token en claro **una sola vez**. `ApiKey` (`ai_kit_api_keys`) usa `BelongsToTenant` y guarda `collections` como JSON (`null`/vacío = todas). `ApiKeyCommand` y el resource de Filament llaman al mismo servicio. El middleware `ai-kit.api-key` (alias registrado en `boot()`) lee `Authorization: Bearer` o `X-Api-Key`, rechaza keys revocadas/vencidas con 401, estampa `last_used_at` (throttled por `api_keys.touch_interval`), deja la key en `$request->attributes['ai_kit_api_key']` y activa el tenant de la key durante el request con restore en `finally`. Las rutas `{prefix}/v1` (`ask`, `ask/stream`, `search`) viven en `routes/api-key.php` y se registran solo con `features.api`; el limiter `ai-kit-api-key` hace throttle por id de key (60/min default). La resolución de la colección vive en `ApiKeyController::collection()`: pedida explícita → 403 si no está permitida; omitida con una sola permitida → se usa esa; omitida con varias → 422; key sin restricción → `default_collection`.
 
 **Borrado de conversaciones:** `ConversationService` (singleton en `register()`) expone `delete($id, ?$type, $key)`, `deleteForParticipant($id, $participant)` y `deleteAllForParticipant($participant)`. Con `participantType` no null, delega la verificación de propiedad en `conversationBelongsTo()` del store del SDK y devuelve `false` sin borrar si el participante no es dueño. `delete()` envuelve el borrado en una transacción sobre la conexión del modelo.
 
@@ -171,6 +177,9 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 - **Octane / workers:** `config()` es **process-global** y sobrevive entre requests. En un worker con tenants distintos hay que re-aplicar por request (llamando `AiKit::setTenant($id)` / `withTenant()`, que ya re-publican, o `resolver->reapply()`) o usar el resolver directamente en vez de leer `config('ai-kit.*')`. Si se limpia el tenant con `setTenant(null)`, `applyToConfig()` publica los valores derivados de `.env` (incluido `ai.providers.local` con `AI_KIT_LOCAL_*`) para que no quede ningún valor del tenant anterior en la config global.
 - **Baseline nunca envenenado:** `envDefaults[key]` se captura una vez y jamás se sobreescribe con un valor publicado; por eso un `reset()` dentro de acme vuelve exactamente al valor de `.env`, incluso después de pasar por globex.
 - **Error si falta URL:** `buildLocalProvider()` tira `RuntimeException` indicando configurar `AI_KIT_LOCAL_URL` o el campo "Local URL" de Filament; no hay default silencioso para el provider on-demand.
+- **El token de API no es recuperable:** se persiste `hash('sha256', $token)`; ni el panel ni la CLI pueden volver a mostrarlo. `rotate` es la salida (y des-revoca la key). La notificación persistente del alta/rotación en Filament es la única copia en claro.
+- **Orden auth → throttle:** en `{prefix}/v1` el middleware es `['api', 'ai-kit.api-key', 'throttle:ai-kit-api-key']`; el limiter necesita la key en `$request->attributes` para bucketear por id (no por IP). `RateLimiter::for()` se registra en `boot()` y su closure lee `config('ai-kit.api_keys.throttle.*')` en cada request, así que cambiar el límite en runtime surte efecto sin re-bootear.
+- **Tenant de la key:** el middleware activa `AiKit::setTenant($key->tenant_id)` solo si tenancy está habilitada y la key tiene tenant, y restaura el anterior en `finally` (workers/Octane). Sin tenant en la key, el request usa el tenant ya activo.
 - **Reindexado detectable por embedding model:** cada chunk guarda `embedding_model`; cambiar `AI_KIT_EMBED_MODEL` no invalida lo ya indexado silenciosamente. `ai-kit:document reindex {id}` permite re-embedder de forma explícita.
 - **SDK 1.x:** las conversaciones se scoping por `participant_type` / `participant_id` (ya no `user_id`), y `ConsistentConversationStore` se basa en la columna `steps` del SDK. Un tool call sin respuesta no se persiste; el SDK repara el historial en el siguiente run.
 - **Borrado sin FK cascade:** la migración del SDK no pone `ON DELETE CASCADE` en `agent_conversation_messages.conversation_id`. `AiKitServiceProvider::boot()` registra `Conversation::deleting()` para borrar los mensajes con `ConversationMessage::query()->where('conversation_id', ...)->delete()`. Así cualquier `->delete()` del modelo (servicio, Filament, código de app) limpia los mensajes; el servicio solo borra la conversación y confía en el evento, evitando un doble borrado.
@@ -181,9 +190,9 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 
 Checklist antes de publicar:
 
-1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 105 passed / 384 assertions en el estado actual.
+1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 120 passed / 439 assertions en el estado actual.
 2. `composer validate` (sin errores).
-3. Revisar que `features.api` / `features.mcp` siguen funcionando con los flags en `false` y `true`.
+3. Revisar que `features.api` / `features.mcp` siguen funcionando con los flags en `false` y `true`, incluida la superficie `/v1` (401 sin key, 403 por colección no permitida, 429 al superar el throttle).
 4. Tag semver en 0.x: **patch** para fixes (`0.4.3 → 0.4.4`), **minor** para features (`0.4.3 → 0.5.0`); recordar actualizar `branch-alias` y las constraints `^0.4` de los hermanos cuando corresponda.
 5. `git push origin main` y `git push origin vx.y.z`. Packagist se autoactualiza por el hook de GitHub; no hace falta publicar a mano.
 6. Verificar con una instalación limpia en un temp dir: `composer require freddymx/ai-kit-core:<versión>` y `php artisan ai-kit:install` en un proyecto Laravel 12/13 con PHP 8.5.
@@ -197,4 +206,4 @@ El workflow de CI corre al publicar el release, así que conviene confirmar que 
 - El **costo de `pricing` es estimado** (tarifas $ por 1M tokens en `config/ai-kit.php`); los modelos sin entrada explícita caen en `default` con costo 0.
 - `laravel/pao` está en `require-dev` pero **no se usa en ningún archivo de `src/`, `tests/`, `config/`, `database/` ni `routes/`**.
 - La UI de Livewire y el panel Filament son paquetes separados: esta guía cubre el core y sus superficies headless, no el detalle de esos componentes.
-- Esta guía refleja el estado del repo al **25/11/2026**. Después de cada release conviene revisarla, sobre todo la versión publicada y el resultado de los tests.
+- Esta guía refleja el estado del repo al **10/12/2026**. Después de cada release conviene revisarla, sobre todo la versión publicada y el resultado de los tests.

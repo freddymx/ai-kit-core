@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace SolutionForest\AiKit;
 
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Ai\Contracts\ConversationStore;
@@ -14,6 +18,7 @@ use Laravel\Ai\Models\ConversationMessage;
 use Laravel\Ai\Storage\DatabaseConversationStore;
 use SolutionForest\AiKit\Mcp\AiKitServer;
 use SolutionForest\AiKit\Chunking\RecursiveTextChunker;
+use SolutionForest\AiKit\Console\ApiKeyCommand;
 use SolutionForest\AiKit\Console\ChatCommand;
 use SolutionForest\AiKit\Console\CollectionCommand;
 use SolutionForest\AiKit\Console\ConversationCommand;
@@ -37,8 +42,11 @@ use SolutionForest\AiKit\Extraction\HtmlExtractor;
 use SolutionForest\AiKit\Extraction\PdfExtractor;
 use SolutionForest\AiKit\Extraction\PlainTextExtractor;
 use SolutionForest\AiKit\Extraction\WordExtractor;
+use SolutionForest\AiKit\Http\Middleware\AuthenticateApiKey;
+use SolutionForest\AiKit\Models\ApiKey;
 use SolutionForest\AiKit\Retrieval\PgVectorRetriever;
 use SolutionForest\AiKit\Retrieval\SqliteVecRetriever;
+use SolutionForest\AiKit\Services\ApiKeyService;
 use SolutionForest\AiKit\Services\ConversationService;
 use SolutionForest\AiKit\Support\AiProviderResolver;
 use Throwable;
@@ -54,6 +62,8 @@ final class AiKitServiceProvider extends ServiceProvider
         $this->app->singleton(AiProviderResolver::class);
 
         $this->app->singleton(ConversationService::class);
+
+        $this->app->singleton(ApiKeyService::class);
 
         $this->app->singleton(Embedder::class, fn (): Embedder => AiSdkEmbedder::fromConfig());
 
@@ -96,6 +106,7 @@ final class AiKitServiceProvider extends ServiceProvider
                 // Headless parity with the Filament panel:
                 CollectionCommand::class,
                 DocumentCommand::class,
+                ApiKeyCommand::class,
                 SearchCommand::class,
                 ChatCommand::class,
                 ConversationCommand::class,
@@ -122,6 +133,8 @@ final class AiKitServiceProvider extends ServiceProvider
 
         $this->registerConversationStore();
         $this->registerConversationDeletion();
+        $this->registerMiddlewareAliases();
+        $this->registerRateLimiter();
         $this->registerApiRoutes();
         $this->registerMcpServer();
     }
@@ -181,7 +194,8 @@ final class AiKitServiceProvider extends ServiceProvider
 
     /**
      * Register the optional JSON API (config-gated, prefixed, guarded by the
-     * configured middleware).
+     * configured middleware). The v1 group below it is authenticated by API key
+     * instead of the app's guard, so RAG clients need no user account.
      */
     private function registerApiRoutes(): void
     {
@@ -192,6 +206,42 @@ final class AiKitServiceProvider extends ServiceProvider
         Route::middleware((array) config('ai-kit.api.middleware', ['api']))
             ->prefix((string) config('ai-kit.api.prefix', 'api/ai-kit'))
             ->group(__DIR__ . '/../routes/api.php');
+
+        $prefix = trim((string) config('ai-kit.api.prefix', 'api/ai-kit'), '/');
+
+        // Order matters: authenticate first so the limiter can bucket by key.
+        $middleware = ['api', 'ai-kit.api-key'];
+
+        if ((int) config('ai-kit.api_keys.throttle.max_attempts', 60) > 0) {
+            $middleware[] = 'throttle:ai-kit-api-key';
+        }
+
+        Route::middleware($middleware)
+            ->prefix($prefix . '/v1')
+            ->group(__DIR__ . '/../routes/api-key.php');
+    }
+
+    private function registerMiddlewareAliases(): void
+    {
+        $this->app->make(Router::class)
+            ->aliasMiddleware('ai-kit.api-key', AuthenticateApiKey::class);
+    }
+
+    /**
+     * Per-API-key rate limiter for the v1 routes. Registered always (the
+     * throttle middleware only runs when the routes are enabled) so the named
+     * limiter exists before any route resolution happens.
+     */
+    private function registerRateLimiter(): void
+    {
+        RateLimiter::for('ai-kit-api-key', function (Request $request): Limit {
+            $key = $request->attributes->get(AuthenticateApiKey::ATTRIBUTE);
+
+            return Limit::perMinutes(
+                max(1, (int) config('ai-kit.api_keys.throttle.decay_minutes', 1)),
+                max(1, (int) config('ai-kit.api_keys.throttle.max_attempts', 60)),
+            )->by($key instanceof ApiKey ? 'api-key:' . $key->id : 'ip:' . $request->ip());
+        });
     }
 
     /**

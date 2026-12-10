@@ -229,7 +229,8 @@ return [
         // that must keep its own defaults. ai-kit.chat/embeddings config and
         // ai.providers.local are always published.
         'apply_to_sdk' => (bool) env('AI_KIT_APPLY_TO_SDK', true),
-        // Optional headless surfaces (off by default).
+        // Optional headless surfaces (off by default). "api" also exposes the
+        // key-authenticated RAG endpoints under {api.prefix}/v1 (see api_keys).
         'api' => (bool) env('AI_KIT_API', false),
         'mcp' => (bool) env('AI_KIT_MCP', false),
     ],
@@ -263,6 +264,32 @@ return [
     'api' => [
         'prefix' => env('AI_KIT_API_PREFIX', 'api/ai-kit'),
         'middleware' => ['api', 'auth:sanctum'],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | API keys (key-authenticated RAG endpoints)
+    |--------------------------------------------------------------------------
+    |
+    | When features.api is on, ai-kit also exposes a key-authenticated surface
+    | under {api.prefix}/v1: POST ask, POST ask/stream, POST search. Clients send
+    | "Authorization: Bearer <token>" (or the header below). Keys are managed
+    | with `php artisan ai-kit:key` and the Filament API Keys resource.
+    |
+    | "prefix" is prepended to generated tokens; "touch_interval" throttles the
+    | last_used_at write so a busy key does not hit the database every request.
+    |
+    */
+    'api_keys' => [
+        'prefix' => env('AI_KIT_API_KEY_PREFIX', 'aik_'),
+        'header' => env('AI_KIT_API_KEY_HEADER', 'X-Api-Key'),
+        'touch_interval' => (int) env('AI_KIT_API_KEY_TOUCH_INTERVAL', 60),
+        // Per-key rate limit for the v1 routes (each key gets its own bucket).
+        // Set max_attempts to 0 to disable throttling.
+        'throttle' => [
+            'max_attempts' => (int) env('AI_KIT_API_KEY_MAX_ATTEMPTS', 60),
+            'decay_minutes' => (int) env('AI_KIT_API_KEY_DECAY_MINUTES', 1),
+        ],
     ],
 
     /*

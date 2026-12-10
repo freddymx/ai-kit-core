@@ -438,6 +438,7 @@ final class InstallCommand extends Command
         $lines = ['Next steps:'];
         $lines[] = '  • Set your embedding + chat provider keys in .env (see config/ai-kit.php).';
         $lines[] = '  • Ingest your own docs: php artisan ai-kit:ingest path/to/docs --collection=default';
+        $lines[] = '  • Expose the key-authenticated RAG API: set AI_KIT_API=true, then php artisan ai-kit:key new "Client" --collection=default';
 
         if ($hasUi) {
             $lines[] = '  • Drop the chat UI into a Blade view: <livewire:ai-kit.chat collection="demo" />';

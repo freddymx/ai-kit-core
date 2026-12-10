@@ -130,6 +130,10 @@ Or from the CLI:
 php artisan ai-kit:ingest path/to/docs --collection=handbook   # file or directory
 php artisan ai-kit:ingest-url https://example.com/faq --collection=handbook
 php artisan ai-kit:demo                                         # seed 3 sample docs
+
+# Expose the key-authenticated RAG API (see "API keys" under Headless surfaces).
+# AI_KIT_API=true in .env first.
+php artisan ai-kit:key new "Acme website" --collection=handbook
 ```
 
 ## How ingestion works
@@ -340,7 +344,7 @@ Enable with `AI_KIT_TENANCY=true`. AI settings follow the same rule: `ai_kit_set
 
 ## Configuration reference
 
-`config/ai-kit.php`: `mode`, `default_collection`, `agent` (class + instructions), `chat` (provider/model/fallback/streaming), `embeddings` (provider/model/dimensions/cache/timeout), `providers.local` (driver/url/key/models — see [Local language models](#local-language-models)), `chunking` (size/overlap), `retrieval` (driver/top_k/min_score/sqlite/pgvector), `ingestion` (queue/embed_batch), `tenancy`, `database` (connection/prefix), `features` (dashboard/token_usage/settings/apply_to_sdk), `pricing`. Every value has an `env()` override.
+`config/ai-kit.php`: `mode`, `default_collection`, `agent` (class + instructions), `chat` (provider/model/fallback/streaming), `embeddings` (provider/model/dimensions/cache/timeout), `providers.local` (driver/url/key/models — see [Local language models](#local-language-models)), `chunking` (size/overlap), `retrieval` (driver/top_k/min_score/sqlite/pgvector), `ingestion` (queue/embed_batch), `api` (prefix/middleware), `api_keys` (token prefix/header/touch interval/throttle), `tenancy`, `database` (connection/prefix), `features` (api/mcp/dashboard/token_usage/settings/apply_to_sdk), `pricing`. Every value has an `env()` override.
 
 ## Commands
 
@@ -350,6 +354,7 @@ Enable with `AI_KIT_TENANCY=true`. AI settings follow the same rule: `ai_kit_set
 | `ai-kit:demo` | Seed a demo collection + 3 sample docs (sync) |
 | `ai-kit:ingest {path} --collection=` | Ingest a file or directory |
 | `ai-kit:ingest-url {url} --collection=` | Fetch + ingest a web page |
+| `ai-kit:key {list\|new\|show\|rotate\|revoke\|delete}` | Manage API keys for the RAG HTTP API |
 
 ## Headless surfaces (CLI · HTTP API · MCP)
 
@@ -367,6 +372,7 @@ surfaces call the same service layer (`ChatService`, `CollectionService`,
 | `ai-kit:chat {collection}` | Interactive grounded chat REPL |
 | `ai-kit:conversation {list\|show}` | Conversation log + token usage (`--json`) |
 | `ai-kit:stats` | Documents/chunks/tokens/cost (`--json`) |
+| `ai-kit:key {list\|new\|show\|rotate\|revoke\|delete}` | Manage API keys (`--collection=*`, `--expires=`, `--json`) |
 
 ### HTTP API (optional)
 
@@ -387,6 +393,55 @@ GET   /conversations                 list (+ token totals)
 GET   /conversations/{id}            thread + per-message tokens
 GET   /usage?days=30                 totals + daily series
 ```
+
+#### API keys (RAG endpoints)
+
+The same `AI_KIT_API=true` switch also exposes a **key-authenticated** surface
+under `{prefix}/v1`, meant for external clients that have no user account:
+
+```
+POST  /v1/ask         { message, collection? } → collection + answer + citations + usage
+POST  /v1/ask/stream  { message, collection? } → SSE (delta / done / error events)
+POST  /v1/search      { query, collection?, top? } → collection + chunks
+```
+
+Send the token as `Authorization: Bearer <token>` or in `X-Api-Key`. Tokens are
+managed in the DB (not `.env`) — only their SHA-256 hash is stored, so each
+token is displayed **once**:
+
+```bash
+php artisan ai-kit:key new "Acme website" --collection=handbook --expires=90
+php artisan ai-kit:key list
+php artisan ai-kit:key rotate 1        # new token, old one dies immediately
+php artisan ai-kit:key revoke 1
+```
+
+Existing installs need the new table: `php artisan migrate` (the package ships
+`create_ai_kit_api_keys_table`; `ai-kit:install` publishes it too).
+
+| Env | Default | Purpose |
+|---|---|---|
+| `AI_KIT_API` | `false` | Enables the JSON API and the `/v1` key endpoints |
+| `AI_KIT_API_PREFIX` | `api/ai-kit` | Base prefix; the key surface lives at `{prefix}/v1` |
+| `AI_KIT_API_KEY_PREFIX` | `aik_` | Prefix prepended to generated tokens (also the display prefix) |
+| `AI_KIT_API_KEY_HEADER` | `X-Api-Key` | Alternative header to `Authorization: Bearer` |
+| `AI_KIT_API_KEY_MAX_ATTEMPTS` | `60` | Requests per window **per key** (`0` disables throttling) |
+| `AI_KIT_API_KEY_DECAY_MINUTES` | `1` | Throttle window length |
+| `AI_KIT_API_KEY_TOUCH_INTERVAL` | `60` | Min seconds between `last_used_at` writes |
+
+```bash
+curl -X POST https://your-app.test/api/ai-kit/v1/ask \
+  -H "Authorization: Bearer aik_xxx" -H "Content-Type: application/json" \
+  -d '{"message":"What is the refund window?","collection":"handbook"}'
+```
+
+Keys can be scoped to one or more collection slugs (`--collection`, repeatable);
+omit it to allow every knowledge base. When a key allows exactly one collection
+and the request omits `collection`, that one is used; with several allowed the
+client must choose (422). Requests for a collection the key is not scoped to get
+a **403**. Revoked/expired/unknown keys get a **401**. With tenancy enabled, the
+key's tenant becomes the active tenant for the request. Each key is rate limited
+on its own bucket (`api_keys.throttle`, 60 requests/minute by default).
 
 ### MCP server (optional)
 

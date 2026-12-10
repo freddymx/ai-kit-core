@@ -10,11 +10,14 @@ use Laravel\Ai\Streaming\Events\TextDelta;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use SolutionForest\AiKit\Contracts\Retriever;
 use SolutionForest\AiKit\Data\RetrievalOptions;
+use SolutionForest\AiKit\Http\Concerns\StreamsServerSentEvents;
 use SolutionForest\AiKit\Services\ChatService;
 use Throwable;
 
 final class ChatController
 {
+    use StreamsServerSentEvents;
+
     public function __construct(private readonly ChatService $chat)
     {
     }
@@ -102,16 +105,4 @@ final class ChatController
         return response()->json(['results' => $results->map(fn ($c) => $c->toArray())->values()->all()]);
     }
 
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    private function sse(string $event, array $data): void
-    {
-        echo "event: {$event}\n";
-        echo 'data: ' . json_encode($data, JSON_THROW_ON_ERROR) . "\n\n";
-        if (function_exists('ob_flush')) {
-            @ob_flush();
-        }
-        flush();
-    }
 }
