@@ -13,8 +13,8 @@ El flujo de trabajo típico es `composer require freddymx/ai-kit-core` → `php 
 | Paquete | Rol | Requisitos sobre los otros |
 | --- | --- | --- |
 | `freddymx/ai-kit-core` (este) | Ingestion, retrieval, agents + CLI, HTTP API, MCP | base de la suite, sin dependencias de los otros dos |
-| `freddymx/ai-kit-ui-livewire` | Componente chat Livewire 4 | `freddymx/ai-kit-core: ^0.4` |
-| `freddymx/ai-kit-filament` | Panel admin Filament v5 | `freddymx/ai-kit-core: ^0.4` **y** `freddymx/ai-kit-ui-livewire: ^0.4` |
+| `freddymx/ai-kit-ui-livewire` | Componente chat Livewire 4 | `freddymx/ai-kit-core: ^0.5` |
+| `freddymx/ai-kit-filament` | Panel admin Filament v5 | `freddymx/ai-kit-core: ^0.5` **y** `freddymx/ai-kit-ui-livewire: ^0.5` |
 
 El punto compartido es la capa de servicios: `ChatService`, `CollectionService` y `DocumentService`. Las 4 "caras" (UI, CLI, HTTP API, MCP) llaman exactamente los mismos servicios, así que el comportamiento RAG es idéntico sin importar el entrypoint. `AiKitServiceProvider` registra los bindings (contratos `Retriever`/`VectorIndex`, `Embedder`, `Chunker`, `TextExtractor`, `ConversationStore`), los comandos y las superficies opcionales.
 
@@ -33,7 +33,7 @@ Importante: el **vendor de Composer es `freddymx`** (el namespace PHP sigue sien
 
 ## 4. Estado actual
 
-Versión publicada: **v0.4.3**. `main` tiene un commit extra sin tag (`8895735 chore: add laravel/pao to dev dependencies`), así que `git describe` da `v0.4.3-1-g8895735`. `dev-main` tiene branch alias `0.4.x-dev`.
+Versión publicada: **v0.5.0** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
 
 Capacidades implementadas:
 
@@ -142,7 +142,7 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 
 `composer.lock` está gitignoreado en los tres paquetes: en CI se corre `composer update --prefer-dist --no-interaction --no-progress` en vez de `install`. El workflow `.github/workflows/tests.yml` se dispara con `release: [published]` y `workflow_dispatch`, sobre PHP `8.5`, con extensiones `zip, sqlite3, pdo_sqlite` (no corre en cada push).
 
-**Cambios transversales:** publicar siempre en orden **core → ui-livewire → filament**. En 0.x, el caret `^0.3` **no incluye 0.4** — los tres paquetes deben moverse juntos y actualizar constraints a `^0.4` en el mismo release. Los tags de la suite se publican por separado en cada repo.
+**Cambios transversales:** publicar siempre en orden **core → ui-livewire → filament**. En 0.x, el caret `^0.5` **no incluye 0.6** — los tres paquetes deben moverse juntos y actualizar constraints a `^0.5` en el mismo release. Los tags de la suite se publican por separado en cada repo.
 
 ## 8. Comandos y flujos clave
 
@@ -193,7 +193,7 @@ Checklist antes de publicar:
 1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 120 passed / 439 assertions en el estado actual.
 2. `composer validate` (sin errores).
 3. Revisar que `features.api` / `features.mcp` siguen funcionando con los flags en `false` y `true`, incluida la superficie `/v1` (401 sin key, 403 por colección no permitida, 429 al superar el throttle).
-4. Tag semver en 0.x: **patch** para fixes (`0.4.3 → 0.4.4`), **minor** para features (`0.4.3 → 0.5.0`); recordar actualizar `branch-alias` y las constraints `^0.4` de los hermanos cuando corresponda.
+4. Tag semver en 0.x: **patch** para fixes (`0.5.0 → 0.5.1`), **minor** para features (`0.5.0 → 0.6.0`); recordar actualizar `branch-alias` y las constraints `^0.5` de los hermanos cuando corresponda.
 5. `git push origin main` y `git push origin vx.y.z`. Packagist se autoactualiza por el hook de GitHub; no hace falta publicar a mano.
 6. Verificar con una instalación limpia en un temp dir: `composer require freddymx/ai-kit-core:<versión>` y `php artisan ai-kit:install` en un proyecto Laravel 12/13 con PHP 8.5.
 
