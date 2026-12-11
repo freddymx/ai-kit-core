@@ -205,6 +205,17 @@ return [
     'ingestion' => [
         'queue' => env('AI_KIT_QUEUE', 'default'),
         'embed_batch' => (int) env('AI_KIT_EMBED_BATCH', 64),
+
+        // Outbound fetches for URL ingestion (SSRF guard). "allow_private"
+        // must stay false unless you deliberately ingest internal hosts:
+        // loopback, private, link-local and reserved ranges are rejected.
+        // "max_bytes" rejects oversized bodies after download (pair it with an
+        // egress/proxy limit for a hard cap).
+        'url' => [
+            'allow_private' => (bool) env('AI_KIT_URL_ALLOW_PRIVATE', false),
+            'max_redirects' => (int) env('AI_KIT_URL_MAX_REDIRECTS', 3),
+            'max_bytes' => (int) env('AI_KIT_URL_MAX_BYTES', 10_000_000),
+        ],
     ],
 
     /*
@@ -316,7 +327,9 @@ return [
         'web' => (bool) env('AI_KIT_MCP_WEB', false),
         'web_route' => env('AI_KIT_MCP_WEB_ROUTE', 'mcp/ai-kit'),
         'web_middleware' => ['api', 'auth:sanctum'],
-        'default_collection' => env('AI_KIT_MCP_COLLECTION'), // null = allow any collection param
+        // When set, the collection is a pin: tools always act on it and ignore
+        // the client's argument. Leave null to let clients name any collection.
+        'default_collection' => env('AI_KIT_MCP_COLLECTION'),
     ],
 
     /*

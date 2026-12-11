@@ -9,6 +9,7 @@ use SolutionForest\AiKit\Agents\RagAgent;
 use SolutionForest\AiKit\Mcp\AiKitServer;
 use SolutionForest\AiKit\Mcp\Tools\AskKnowledgeBaseTool;
 use SolutionForest\AiKit\Mcp\Tools\ListCollectionsTool;
+use SolutionForest\AiKit\Mcp\Tools\McpCollection;
 use SolutionForest\AiKit\Mcp\Tools\SearchKnowledgeBaseTool;
 
 uses(RefreshDatabase::class);
@@ -53,4 +54,18 @@ it('ask tool returns a grounded answer', function (): void {
         ->content();
 
     expect($content)->toContain('fourteen days');
+});
+
+it('pins MCP tools to the configured collection', function (): void {
+    config()->set('ai-kit.mcp.default_collection', 'kb');
+
+    expect(McpCollection::resolve('other'))->toBe('kb')
+        ->and(McpCollection::resolve(null))->toBe('kb');
+});
+
+it('lets clients choose a collection when no pin is configured', function (): void {
+    config()->set('ai-kit.mcp.default_collection', null);
+
+    expect(McpCollection::resolve('other'))->toBe('other')
+        ->and(McpCollection::resolve(null))->toBe((string) config('ai-kit.default_collection'));
 });

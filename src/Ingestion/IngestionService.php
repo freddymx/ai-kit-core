@@ -6,6 +6,7 @@ namespace SolutionForest\AiKit\Ingestion;
 
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 use SolutionForest\AiKit\Contracts\Chunker;
 use SolutionForest\AiKit\Contracts\Embedder;
 use SolutionForest\AiKit\Contracts\TextExtractor;
@@ -17,6 +18,7 @@ use SolutionForest\AiKit\Ingestion\Jobs\ExtractText;
 use SolutionForest\AiKit\Models\Chunk;
 use SolutionForest\AiKit\Models\Collection;
 use SolutionForest\AiKit\Models\Document;
+use SolutionForest\AiKit\Support\UrlGuard;
 use Throwable;
 
 /**
@@ -83,11 +85,7 @@ final class IngestionService
         ?string $title = null,
         bool $sync = false,
     ): Document {
-        $html = Http::timeout(30)
-            ->withHeaders(['User-Agent' => 'ai-kit/1.0 (+https://www.solutionforest.com)'])
-            ->get($url)
-            ->throw()
-            ->body();
+        $html = $this->fetchUrl($url);
 
         $dir = storage_path('app/ai-kit/urls');
         if (! is_dir($dir)) {
@@ -108,6 +106,84 @@ final class IngestionService
         $sync ? $this->sync($document) : $this->queue($document);
 
         return $document;
+    }
+
+    /**
+     * Fetch a URL under the SSRF guard: every hop is validated, redirects are
+     * resolved manually (so a public URL cannot bounce to an internal address)
+     * and responses over the configured byte limit are rejected.
+     */
+    private function fetchUrl(string $url): string
+    {
+        $guard = UrlGuard::fromConfig();
+        $current = $url;
+
+        for ($hop = 0; $hop <= $guard->maxRedirects(); $hop++) {
+            $guard->assertAllowed($current);
+
+            $response = Http::timeout(30)
+                ->connectTimeout(10)
+                ->withoutRedirecting()
+                ->withHeaders(['User-Agent' => 'ai-kit/1.0 (+https://www.solutionforest.com)'])
+                ->get($current);
+
+            if ($response->redirect()) {
+                $location = trim((string) $response->header('Location'));
+
+                if ($location === '') {
+                    throw new RuntimeException('The URL redirected without a Location header.');
+                }
+
+                $current = $this->resolveRedirect($current, $location);
+
+                continue;
+            }
+
+            $response->throw();
+
+            $body = $response->body();
+
+            if (strlen($body) > $guard->maxBytes()) {
+                throw new RuntimeException('The URL response exceeds the configured size limit.');
+            }
+
+            return $body;
+        }
+
+        throw new RuntimeException('The URL redirected too many times.');
+    }
+
+    /**
+     * Resolve a (possibly relative) Location header against the current URL.
+     */
+    private function resolveRedirect(string $base, string $location): string
+    {
+        if (preg_match('#^https?://#i', $location) === 1) {
+            return $location;
+        }
+
+        $parts = parse_url($base) ?: [];
+        $scheme = $parts['scheme'] ?? 'https';
+        $host = $parts['host'] ?? '';
+        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+        $origin = "{$scheme}://{$host}{$port}";
+
+        if (str_starts_with($location, '//')) {
+            return "{$scheme}:{$location}";
+        }
+
+        if (str_starts_with($location, '/')) {
+            return $origin . $location;
+        }
+
+        if (str_starts_with($location, '?')) {
+            return $origin . ($parts['path'] ?? '/') . $location;
+        }
+
+        $path = $parts['path'] ?? '/';
+        $dir = substr($path, 0, (int) strrpos($path, '/') + 1);
+
+        return $origin . $dir . $location;
     }
 
     private function titleFromHtml(string $html): ?string

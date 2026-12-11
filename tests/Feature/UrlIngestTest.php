@@ -25,7 +25,7 @@ it('fetches a URL and ingests it synchronously', function (): void {
 
     $document = app(IngestionService::class)->createFromUrl(
         $collection,
-        'https://example.com/refunds',
+        'http://93.184.216.34/refunds',
         sync: true,
     );
 
@@ -34,7 +34,7 @@ it('fetches a URL and ingests it synchronously', function (): void {
     expect($document->status)->toBe(DocumentStatus::Indexed)
         ->and($document->title)->toBe('Refund Policy')          // from <title>
         ->and($document->mime)->toBe('text/html')
-        ->and($document->meta['url'])->toBe('https://example.com/refunds')
+        ->and($document->meta['url'])->toBe('http://93.184.216.34/refunds')
         ->and($document->chunks()->whereNotNull('embedding')->count())->toBeGreaterThan(0);
 
     // Script content must not leak into the extracted text.
@@ -48,7 +48,7 @@ it('derives a title from the URL when the page has no title tag', function (): v
 
     $collection = Collection::create(['name' => 'Web']);
 
-    $document = app(IngestionService::class)->createFromUrl($collection, 'https://example.com/docs/guide', sync: true);
+    $document = app(IngestionService::class)->createFromUrl($collection, 'http://93.184.216.34/docs/guide', sync: true);
 
-    expect($document->title)->toContain('example.com');
+    expect($document->title)->toContain('93.184.216.34');
 });
