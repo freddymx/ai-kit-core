@@ -45,7 +45,7 @@ final class ApiKeyController
         return response()->json([
             'collection' => $collection,
             ...$result->toArray(),
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     /**
@@ -73,7 +73,7 @@ final class ApiKeyController
         return response()->json([
             'collection' => $collection,
             'results' => $results->map(fn ($chunk): array => $chunk->toArray())->values()->all(),
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     /**
@@ -102,7 +102,7 @@ final class ApiKeyController
             $this->sse('done', ['content' => $full, 'collection' => $collection]);
         }, 200, [
             'Content-Type' => 'text/event-stream',
-            'Cache-Control' => 'no-cache, no-transform',
+            'Cache-Control' => 'no-store, no-transform',
             'X-Accel-Buffering' => 'no',
         ]);
     }

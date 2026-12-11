@@ -63,10 +63,20 @@ final class ApiKeyService
     ): array {
         $token = self::generateToken();
         $collections = $this->normalizeCollections($collections);
+        $tenantId ??= app(AiKit::class)->tenant();
+
+        // Fail closed: with tenancy enabled a key without a tenant would run
+        // without tenant scope (and could resolve other tenants' collections).
+        if ($tenantId === null && app(AiKit::class)->tenancyEnabled()) {
+            throw new InvalidArgumentException(
+                'Tenancy is enabled, so an API key must belong to a tenant. '
+                . 'Create it with an active tenant or pass the tenant id explicitly.',
+            );
+        }
 
         $key = new ApiKey();
         $key->forceFill([
-            'tenant_id' => $tenantId ?? app(AiKit::class)->tenant(),
+            'tenant_id' => $tenantId,
             'name' => $name,
             'key_hash' => self::hash($token),
             'prefix' => self::prefixOf($token),

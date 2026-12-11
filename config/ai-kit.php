@@ -264,6 +264,10 @@ return [
     'api' => [
         'prefix' => env('AI_KIT_API_PREFIX', 'api/ai-kit'),
         'middleware' => ['api', 'auth:sanctum'],
+        // GET /conversations visibility: "user" (only the authenticated user's
+        // own threads, the safe default) or "all" (the whole log — only for a
+        // trusted operator guard; the Filament panel has its own resource).
+        'conversations_scope' => env('AI_KIT_CONVERSATIONS_SCOPE', 'user'),
     ],
 
     /*
@@ -289,6 +293,11 @@ return [
         'throttle' => [
             'max_attempts' => (int) env('AI_KIT_API_KEY_MAX_ATTEMPTS', 60),
             'decay_minutes' => (int) env('AI_KIT_API_KEY_DECAY_MINUTES', 1),
+            // Failed authentications allowed per client IP before 429. Failed
+            // attempts are counted even without a token, so brute-force and
+            // lookup floods are bounded. Set to 0 to disable.
+            'auth_failures' => (int) env('AI_KIT_API_KEY_AUTH_FAILURES', 30),
+            'auth_decay_minutes' => (int) env('AI_KIT_API_KEY_AUTH_DECAY_MINUTES', 1),
         ],
     ],
 

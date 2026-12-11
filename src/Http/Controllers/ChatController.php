@@ -40,7 +40,7 @@ final class ChatController
             user: $request->user(),
         );
 
-        return response()->json($result->toArray());
+        return response()->json($result->toArray())->header('Cache-Control', 'no-store, private');
     }
 
     /**
@@ -79,7 +79,7 @@ final class ChatController
             $this->sse('done', ['content' => $full, 'conversation_id' => $conversationId]);
         }, 200, [
             'Content-Type' => 'text/event-stream',
-            'Cache-Control' => 'no-cache, no-transform',
+            'Cache-Control' => 'no-store, no-transform',
             'X-Accel-Buffering' => 'no',
         ]);
     }
@@ -102,7 +102,8 @@ final class ChatController
 
         $results = app(Retriever::class)->search($data['query'], $opts);
 
-        return response()->json(['results' => $results->map(fn ($c) => $c->toArray())->values()->all()]);
+        return response()->json(['results' => $results->map(fn ($c) => $c->toArray())->values()->all()])
+            ->header('Cache-Control', 'no-store, private');
     }
 
 }

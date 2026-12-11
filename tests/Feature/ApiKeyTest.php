@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use SolutionForest\AiKit\Agents\RagAgent;
+use SolutionForest\AiKit\AiKit;
 use SolutionForest\AiKit\Models\ApiKey;
 use SolutionForest\AiKit\Services\ApiKeyService;
 
@@ -201,4 +202,72 @@ it('records when a key was last used', function (): void {
     ])->assertOk();
 
     expect($key->fresh()->last_used_at)->not->toBeNull();
+});
+
+it('refuses to create a key without a tenant when tenancy is enabled', function (): void {
+    config()->set('ai-kit.tenancy.enabled', true);
+
+    expect(fn () => app(ApiKeyService::class)->create('Global client'))
+        ->toThrow(InvalidArgumentException::class);
+
+    expect(ApiKey::count())->toBe(0);
+});
+
+it('rejects a global key when tenancy is enabled', function (): void {
+    // Created while tenancy is off, so the key has no tenant.
+    [, $token] = makeTestApiKey(['kb']);
+
+    config()->set('ai-kit.tenancy.enabled', true);
+
+    $this->postJson('/api/ai-kit/v1/search', ['query' => 'refunds', 'collection' => 'kb'], [
+        'Authorization' => "Bearer {$token}",
+    ])->assertForbidden();
+});
+
+it('scopes a tenant key to its tenant', function (): void {
+    config()->set('ai-kit.tenancy.enabled', true);
+
+    app(AiKit::class)->setTenant('acme');
+    seedCollection('kb');
+    ['token' => $token] = app(ApiKeyService::class)->create('Acme client', ['kb'], null, 'acme');
+    app(AiKit::class)->setTenant(null);
+
+    $response = $this->postJson('/api/ai-kit/v1/search', ['query' => 'refunds'], [
+        'Authorization' => "Bearer {$token}",
+    ])->assertOk()->assertJsonPath('collection', 'kb');
+
+    expect($response->json('results'))->not->toBeEmpty();
+});
+
+it('rate limits failed authentication attempts per IP', function (): void {
+    config()->set('ai-kit.api_keys.throttle.auth_failures', 2);
+
+    $this->postJson('/api/ai-kit/v1/search', ['query' => 'refunds'])->assertUnauthorized();
+    $this->postJson('/api/ai-kit/v1/search', ['query' => 'refunds'])->assertUnauthorized();
+    $this->postJson('/api/ai-kit/v1/search', ['query' => 'refunds'])->assertStatus(429);
+});
+
+it('does not reveal whether a token exists', function (): void {
+    [$key, $token] = makeTestApiKey(['kb']);
+    app(ApiKeyService::class)->revoke($key);
+
+    $revoked = $this->postJson('/api/ai-kit/v1/search', ['query' => 'refunds'], [
+        'Authorization' => "Bearer {$token}",
+    ])->json('message');
+
+    $unknown = $this->postJson('/api/ai-kit/v1/search', ['query' => 'refunds'], [
+        'Authorization' => 'Bearer aik_not-a-real-token',
+    ])->json('message');
+
+    expect($revoked)->toBe($unknown)
+        ->and($revoked)->toBe('The API key is invalid, revoked, or expired.');
+});
+
+it('marks RAG responses as not cacheable', function (): void {
+    seedCollection('kb');
+    [, $token] = makeTestApiKey(['kb']);
+
+    $this->postJson('/api/ai-kit/v1/search', ['query' => 'refunds'], [
+        'Authorization' => "Bearer {$token}",
+    ])->assertOk()->assertHeader('Cache-Control', 'no-store, private');
 });

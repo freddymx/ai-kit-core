@@ -34,6 +34,9 @@ abstract class TestCase extends Orchestra
         ]);
 
         $app['config']->set('ai-kit.retrieval.driver', 'sqlite');
+        // Rate limiters use the cache; keep it per-test so counters do not leak
+        // between test cases (the default file store would).
+        $app['config']->set('cache.default', 'array');
         // The offline FakeEmbedder is lexical, so cosine scores run lower than
         // real embeddings — relax the floor so realistic queries still retrieve.
         $app['config']->set('ai-kit.retrieval.min_score', 0.05);
