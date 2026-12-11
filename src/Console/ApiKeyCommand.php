@@ -168,6 +168,10 @@ final class ApiKeyCommand extends Command
             return $this->failWith('API key not found.');
         }
 
+        if ($key->isRevoked()) {
+            return $this->failWith('A revoked key cannot be rotated. Create a new key instead.');
+        }
+
         if (! $this->option('no-interaction') && ! $this->confirm("Rotate [{$key->name}]? The current token will stop working immediately.")) {
             return self::SUCCESS;
         }

@@ -88,20 +88,27 @@ final class ApiKeyService
     }
 
     /**
-     * Replace a key's token. The previous token stops working immediately and
-     * a revoked key becomes usable again.
+     * Replace a key's token. The previous token stops working immediately.
+     * Revoked keys are refused: rotating one would silently reactivate it, so
+     * create a new key instead.
      *
      * @return array{key: ApiKey, token: string}
      */
     public function rotate(ApiKey|int|string $key): array
     {
         $key = $this->resolve($key);
+
+        if ($key->isRevoked()) {
+            throw new InvalidArgumentException(
+                'A revoked API key cannot be rotated. Create a new key instead.',
+            );
+        }
+
         $token = self::generateToken();
 
         $key->forceFill([
             'key_hash' => self::hash($token),
             'prefix' => self::prefixOf($token),
-            'revoked_at' => null,
             'last_used_at' => null,
         ])->save();
 

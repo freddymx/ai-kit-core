@@ -271,3 +271,29 @@ it('marks RAG responses as not cacheable', function (): void {
         'Authorization' => "Bearer {$token}",
     ])->assertOk()->assertHeader('Cache-Control', 'no-store, private');
 });
+
+it('rate limits asks separately from search', function (): void {
+    config()->set('ai-kit.api_keys.throttle.ask_max_attempts', 1);
+
+    seedCollection('kb');
+    [, $token] = makeTestApiKey(['kb']);
+    RagAgent::fake(['Refunds take fourteen days.']);
+
+    $headers = ['Authorization' => "Bearer {$token}"];
+
+    $this->postJson('/api/ai-kit/v1/ask', ['message' => 'refund window?'], $headers)->assertOk();
+    $this->postJson('/api/ai-kit/v1/ask', ['message' => 'refund window?'], $headers)->assertStatus(429);
+
+    // The tighter bucket is ask-only; search keeps the general limit.
+    $this->postJson('/api/ai-kit/v1/search', ['query' => 'refunds'], $headers)->assertOk();
+});
+
+it('refuses to rotate a revoked key', function (): void {
+    [$key] = makeTestApiKey(['kb']);
+    app(ApiKeyService::class)->revoke($key);
+
+    expect(fn () => app(ApiKeyService::class)->rotate($key))
+        ->toThrow(InvalidArgumentException::class, 'revoked');
+
+    expect($key->fresh()->isRevoked())->toBeTrue();
+});

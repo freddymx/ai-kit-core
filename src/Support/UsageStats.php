@@ -6,6 +6,7 @@ namespace SolutionForest\AiKit\Support;
 
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Models\ConversationMessage;
 
 /**
@@ -20,17 +21,18 @@ use Laravel\Ai\Models\ConversationMessage;
 final class UsageStats
 {
     /**
-     * Totals over the last $days (null = all time).
+     * Totals over the last $days (null = all time), optionally scoped to one
+     * conversation participant.
      *
      * @return array{prompt:int, completion:int, total:int, cost:float, messages:int}
      */
-    public function totals(?int $days = null): array
+    public function totals(?int $days = null, ?object $participant = null): array
     {
         $prompt = 0;
         $completion = 0;
         $messages = 0;
 
-        $this->messages($days)->each(function (array $u) use (&$prompt, &$completion, &$messages): void {
+        $this->messages($days, $participant)->each(function (array $u) use (&$prompt, &$completion, &$messages): void {
             $prompt += $u['prompt'];
             $completion += $u['completion'];
             $messages++;
@@ -51,7 +53,7 @@ final class UsageStats
      *
      * @return array<int, array{date:string, prompt:int, completion:int, total:int}>
      */
-    public function daily(int $days = 14): array
+    public function daily(int $days = 14, ?object $participant = null): array
     {
         $series = [];
         for ($i = $days - 1; $i >= 0; $i--) {
@@ -59,7 +61,7 @@ final class UsageStats
             $series[$date] = ['date' => $date, 'prompt' => 0, 'completion' => 0, 'total' => 0];
         }
 
-        $this->messages($days)->each(function (array $u) use (&$series): void {
+        $this->messages($days, $participant)->each(function (array $u) use (&$series): void {
             $date = $u['date'];
             if (isset($series[$date])) {
                 $series[$date]['prompt'] += $u['prompt'];
@@ -162,16 +164,20 @@ final class UsageStats
     }
 
     /**
-     * Normalised per-message usage rows within the window.
+     * Normalised per-message usage rows within the window, optionally scoped to
+     * one conversation participant.
      *
      * @return Collection<int, array{date:string, prompt:int, completion:int}>
      */
-    private function messages(?int $days): Collection
+    private function messages(?int $days, ?object $participant = null): Collection
     {
         return ConversationMessage::query()
             ->where('role', 'assistant')
             ->whereNotNull('usage')
             ->when($days !== null, fn ($q) => $q->where('created_at', '>=', Carbon::today()->subDays($days - 1)))
+            ->when($participant !== null, fn ($q) => $q
+                ->where('participant_type', Conversation::participantType($participant))
+                ->where('participant_id', Conversation::participantKey($participant)))
             ->get(['usage', 'created_at'])
             ->map(fn (ConversationMessage $m): array => [
                 'date' => Carbon::parse($m->created_at)->toDateString(),

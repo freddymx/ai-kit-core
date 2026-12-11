@@ -235,13 +235,37 @@ final class AiKitServiceProvider extends ServiceProvider
     private function registerRateLimiter(): void
     {
         RateLimiter::for('ai-kit-api-key', function (Request $request): Limit {
-            $key = $request->attributes->get(AuthenticateApiKey::ATTRIBUTE);
-
             return Limit::perMinutes(
                 max(1, (int) config('ai-kit.api_keys.throttle.decay_minutes', 1)),
                 max(1, (int) config('ai-kit.api_keys.throttle.max_attempts', 60)),
-            )->by($key instanceof ApiKey ? 'api-key:' . $key->id : 'ip:' . $request->ip());
+            )->by($this->apiKeyBucket($request));
         });
+
+        // Ask calls are the expensive ones; give them their own, tighter bucket.
+        RateLimiter::for('ai-kit-api-key-ask', function (Request $request): Limit {
+            $max = (int) config('ai-kit.api_keys.throttle.ask_max_attempts', 10);
+
+            if ($max <= 0) {
+                return Limit::none();
+            }
+
+            return Limit::perMinutes(
+                max(1, (int) config('ai-kit.api_keys.throttle.ask_decay_minutes', 1)),
+                $max,
+            )->by($this->apiKeyBucket($request));
+        });
+    }
+
+    /**
+     * Bucket key for the rate limiters: the API key id when authenticated, the
+     * client IP otherwise (the auth middleware runs first, so authenticated
+     * routes always have the attribute).
+     */
+    private function apiKeyBucket(Request $request): string
+    {
+        $key = $request->attributes->get(AuthenticateApiKey::ATTRIBUTE);
+
+        return $key instanceof ApiKey ? 'api-key:' . $key->id : 'ip:' . $request->ip();
     }
 
     /**

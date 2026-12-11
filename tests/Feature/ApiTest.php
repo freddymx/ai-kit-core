@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use SolutionForest\AiKit\Agents\RagAgent;
+use SolutionForest\AiKit\Tests\Support\TestUser;
 
 uses(RefreshDatabase::class);
 
@@ -45,7 +46,11 @@ it('ingests text over the API', function (): void {
 });
 
 it('returns usage over the API', function (): void {
-    $this->getJson('/api/ai-kit/usage')
+    $user = new TestUser();
+    $user->forceFill(['id' => 1]);
+
+    $this->actingAs($user)
+        ->getJson('/api/ai-kit/usage')
         ->assertOk()
         ->assertJsonStructure(['totals' => ['total', 'cost'], 'daily']);
 });
