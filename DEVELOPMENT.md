@@ -72,6 +72,8 @@ src/
 ├── Support/                      # AiProviderResolver, AiSettings, UsageStats, UrlGuard (SSRF), helpers
 └── Tools/                        # SearchKnowledgeBase y herramientas del agente
 config/ai-kit.php                 # toda la configuración con overrides env()
+docs/api-keys.md                  # guía de la API con API keys (integración, scopes, errores)
+UPGRADING.md                      # cambios y notas de migración por versión 0.5.x
 database/migrations/              # 6 migraciones (collections, documents, chunks, settings, api_keys)
 resources/samples/                # 3 docs de demo (markdown)
 resources/stubs/                  # SupportAgent.php.stub

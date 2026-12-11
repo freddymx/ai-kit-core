@@ -93,6 +93,9 @@ AI_KIT_EMBED_MODEL=text-embedding-3-small
 OPENAI_API_KEY=sk-...
 ```
 
+Upgrading an existing 0.5.x installation? See [`UPGRADING.md`](UPGRADING.md) for
+the version-by-version changes and the rollback switches.
+
 ## Migrating from `solution-forest/ai-kit-core`
 
 Versions up to 0.2 were published as `solution-forest/ai-kit-core`. From 0.3 on,
@@ -397,7 +400,9 @@ GET   /usage?days=30                 own totals + daily series (`all` scope: glo
 #### API keys (RAG endpoints)
 
 The same `AI_KIT_API=true` switch also exposes a **key-authenticated** surface
-under `{prefix}/v1`, meant for external clients that have no user account:
+under `{prefix}/v1`, meant for external clients that have no user account.
+Full guide (integration, scoping, limits, errors, rollback):
+[`docs/api-keys.md`](docs/api-keys.md).
 
 ```
 POST  /v1/ask         { message, collection? } → collection + answer + citations + usage
