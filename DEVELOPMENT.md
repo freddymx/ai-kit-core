@@ -33,7 +33,7 @@ Importante: el **vendor de Composer es `freddymx`** (el namespace PHP sigue sien
 
 ## 4. Estado actual
 
-Versión publicada: **v0.5.4** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
+Versión publicada: **v0.5.4** (último tag; `main` puede tener commits de documentación después). `dev-main` tiene branch alias `0.5.x-dev`.
 
 Capacidades implementadas:
 
