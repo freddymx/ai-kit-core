@@ -47,24 +47,31 @@ once to standard output.
   `guzzlehttp/guzzle`, `nesbot/carbon`, `smalot/pdfparser` and
   `league/commonmark`. Run `composer update` and `composer audit` regularly.
 - **Protect the panel.** Anyone who can open *AI Kit → API Keys* can mint a key
-  for the knowledge bases they can see. Gate the panel and the resources with
-  your own policies/roles.
-- **Do not create global keys with tenancy enabled.** A key with `tenant_id =
-  null` while tenancy is on operates without a tenant scope, so it can resolve
-  collections across tenants. Pass `--tenant` (CLI) or create the key from a
-  panel request with an active tenant.
-- **URL ingestion is SSRF-capable.** `POST /collections/{slug}/documents` with
-  `url` (and the panel's *Add from URL*) fetches arbitrary http(s) URLs from the
-  server, including internal addresses. Do not expose that endpoint to
-  untrusted clients; restrict egress at the network level if it is reachable.
+  for the knowledge bases they can see. Define the `manage-ai-kit-api-keys` gate
+  (e.g. `fn (User $user) => $user->isAdmin()`) to restrict key management, and
+  gate the panel itself.
+- **Global keys are refused with tenancy enabled.** A key cannot be created
+  without a tenant, and a stored key with `tenant_id = null` is answered with
+  `403` while tenancy is on (so it can never resolve collections across
+  tenants). Pass `--tenant` (CLI) or create the key from a panel request with an
+  active tenant.
+- **URL ingestion is SSRF-guarded.** `POST /collections/{slug}/documents` with
+  `url` (and the panel's *Add from URL*) only accepts http(s), rejects hosts
+  that resolve to loopback/private/link-local/reserved addresses, re-validates
+  every redirect hop, and rejects bodies over `AI_KIT_URL_MAX_BYTES`. Internal
+  ingestion can be opted into with `AI_KIT_URL_ALLOW_PRIVATE=true`. Residual
+  risk: DNS rebinding between the check and the request, and the byte limit is
+  enforced after download — use network egress rules for hard guarantees.
 - **The JSON API's conversation endpoints are user-scoped by default.**
   `GET /conversations` and `/conversations/{id}` only return the authenticated
   user's own threads (404 for anyone else's id). Setting
   `AI_KIT_CONVERSATIONS_SCOPE=all` restores the whole-log view — only do that
   behind a trusted operator guard.
 - **MCP.** The HTTP transport is guarded by your configured middleware
-  (`ai-kit.mcp.web_middleware`). Set `ai-kit.mcp.default_collection` to pin the
-  knowledge base; otherwise clients may name any collection.
+  (`ai-kit.mcp.web_middleware`). Setting `ai-kit.mcp.default_collection`
+  **pins** the knowledge base: the tools ignore the client's argument. Without a
+  pin, clients may name any collection, so set the pin before exposing the
+  transport.
 - **Settings.** Provider keys edited in the Filament settings page are stored
   encrypted with `APP_KEY` and masked by `AiProviderResolver::effective()`.
   Rotating `APP_KEY` makes stored keys unreadable (re-enter them).
@@ -74,6 +81,7 @@ once to standard output.
 Security fixes land on the latest `0.5.x` line and are released as patch
 versions. Version `0.5.0` pinned `smalot/pdfparser` and `league/commonmark`
 below their advisory fixes and allowed Filament `< 5.12.1`; `0.5.1` raised those
-floors. `0.5.2` scopes the JSON API conversations to the authenticated user,
-fails closed on keys without a tenant when tenancy is enabled, and rate limits
-failed key authentication per IP.
+floors. `0.5.2` scoped the JSON API conversations to the authenticated user,
+failed closed on keys without a tenant when tenancy is enabled, and rate limited
+failed key authentication per IP. `0.5.3` adds the URL ingestion guard, the
+`manage-ai-kit-api-keys` panel gate and MCP collection pinning.

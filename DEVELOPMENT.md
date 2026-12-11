@@ -33,7 +33,7 @@ Importante: el **vendor de Composer es `freddymx`** (el namespace PHP sigue sien
 
 ## 4. Estado actual
 
-Versión publicada: **v0.5.2** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
+Versión publicada: **v0.5.3** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
 
 Capacidades implementadas:
 
@@ -41,10 +41,10 @@ Capacidades implementadas:
 - **2 modos RAG:** `tool` (default, `SearchKnowledgeBase` tool, agentic/multi-hop) e `inject` (`ContextInjector`, classic RAG); ambos consumen el mismo contrato `Retriever`.
 - **Extractores:** PDF, DOCX, XLSX, HTML, Markdown, TXT, CSV y URL (fetch + `HtmlExtractor`).
 - Streaming (`RagAgent::stream()`, SSE en el API), citations por título de documento, conversation persistence con `ConsistentConversationStore`, `UsageStats` + pricing estimado, multi-tenancy (`tenant_id` nullable en cada tabla), HTTP API opcional, MCP server opcional.
-- **API de RAG con API keys:** superficie `{prefix}/v1` (`ask`, `ask/stream`, `search`) autenticada por token (`Authorization: Bearer` o `X-Api-Key`), con keys scoped a colecciones por tenant. Solo se persiste el hash SHA-256; el token se muestra una vez al crearlo/rotarlo. Gestión vía `ai-kit:key` y el resource de Filament.
+- **API de RAG con API keys:** superficie `{prefix}/v1` (`ask`, `ask/stream`, `search`) autenticada por token (`Authorization: Bearer` o `X-Api-Key`), con keys scoped a colecciones por tenant. Solo se persiste el hash SHA-256; el token se muestra una vez al crearlo/rotarlo. Gestión vía `ai-kit:key` y el resource de Filament. Ingesta por URL con guard SSRF (`UrlGuard`: solo http(s), rangos privados bloqueados, redirects revalidados por hop, límite de bytes).
 - **Settings resolver con DB sobre `.env`:** `AiSettings` es la source of truth; `AiProviderResolver::applyToConfig()` publica los valores efectivos en config en cada request.
 
-Tests: **131 passed / 465 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
+Tests: **145 passed / 503 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
 
 ## 5. Estructura del código
 
@@ -69,7 +69,7 @@ src/
 ├── Pipeline/                     # orquestación del pipeline de ingesta
 ├── Retrieval/                    # AbstractRetriever, SqliteVecRetriever, PgVectorRetriever
 ├── Services/                     # ChatService, CollectionService, DocumentService, ApiKeyService
-├── Support/                      # AiProviderResolver, AiSettings, UsageStats, helpers
+├── Support/                      # AiProviderResolver, AiSettings, UsageStats, UrlGuard (SSRF), helpers
 └── Tools/                        # SearchKnowledgeBase y herramientas del agente
 config/ai-kit.php                 # toda la configuración con overrides env()
 database/migrations/              # 6 migraciones (collections, documents, chunks, settings, api_keys)
@@ -183,6 +183,9 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 - **Conversaciones del JSON API scoped por usuario:** `ConversationController` filtra por `participant_type`/`participant_id` (`Conversation::participantType/Key`) y devuelve 404 para hilos ajenos. `api.conversations_scope=all` es la única forma de exponer el log completo (solo para guards de operador); el resource de Filament no se toca porque tiene su propia autorización.
 - **API keys fail-closed sin tenant:** con tenancy activa, `ApiKeyService::create()` tira `InvalidArgumentException` si no hay tenant (ni `--tenant`), y `AuthenticateApiKey` responde 403 a keys con `tenant_id = null`. Evita que una key global resuelva colecciones cross-tenant.
 - **Fallos de autenticación limitados por IP:** el middleware cuenta cada 401 por `ip` (30/min default, `api_keys.throttle.auth_failures`) y devuelve 429; el limiter por key solo se aplica a requests autenticados. Los tests fijan `cache.default=array` para que los contadores no se filtren entre casos.
+- **SSRF en ingesta por URL:** `UrlGuard` valida esquema http(s), resuelve A/AAAA y rechaza loopback/privados/link-local/reservados (`FILTER_FLAG_NO_PRIV_RANGE|NO_RES_RANGE`). `IngestionService::fetchUrl()` sigue redirects a mano (`withoutRedirecting`) y revalida cada hop, así que un host público no puede rebotar a `169.254.169.254`. `allow_private` (default false) habilita KBs internas. El límite de bytes se aplica después de bajar el body: para un techo duro hace falta egress/proxy.
+- **MCP: `default_collection` es un pin, no un default:** si está seteado, `McpCollection::resolve()` ignora el argumento del cliente. Sin pin, el cliente puede nombrar cualquier colección (por diseño), por eso el transporte web debe quedar detrás de auth propia.
+- **Gate del resource de keys:** `ApiKeyResource::canManage()` consulta la ability `manage-ai-kit-api-keys` contra `Filament::auth()->user()`; si no está definida, el límite es el acceso al panel (igual que el resto de resources). `Gate::allows` con usuario null siempre deniega, por eso se resuelve contra el guard del panel.
 - **Reindexado detectable por embedding model:** cada chunk guarda `embedding_model`; cambiar `AI_KIT_EMBED_MODEL` no invalida lo ya indexado silenciosamente. `ai-kit:document reindex {id}` permite re-embedder de forma explícita.
 - **SDK 1.x:** las conversaciones se scoping por `participant_type` / `participant_id` (ya no `user_id`), y `ConsistentConversationStore` se basa en la columna `steps` del SDK. Un tool call sin respuesta no se persiste; el SDK repara el historial en el siguiente run.
 - **Borrado sin FK cascade:** la migración del SDK no pone `ON DELETE CASCADE` en `agent_conversation_messages.conversation_id`. `AiKitServiceProvider::boot()` registra `Conversation::deleting()` para borrar los mensajes con `ConversationMessage::query()->where('conversation_id', ...)->delete()`. Así cualquier `->delete()` del modelo (servicio, Filament, código de app) limpia los mensajes; el servicio solo borra la conversación y confía en el evento, evitando un doble borrado.
@@ -193,9 +196,9 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 
 Checklist antes de publicar:
 
-1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 131 passed / 465 assertions en el estado actual.
+1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 145 passed / 503 assertions en el estado actual.
 2. `composer validate` (sin errores).
-3. Revisar que `features.api` / `features.mcp` siguen funcionando con los flags en `false` y `true`, incluida la superficie `/v1` (401 sin key, 403 por colección no permitida, 429 al superar el throttle).
+3. Revisar que `features.api` / `features.mcp` siguen funcionando con los flags en `false` y `true`, incluida la superficie `/v1` (401 sin key, 403 por colección no permitida, 429 al superar el throttle) y que el guard de URL bloquee rangos privados.
 4. Tag semver en 0.x: **patch** para fixes (`0.5.0 → 0.5.1`), **minor** para features (`0.5.0 → 0.6.0`); recordar actualizar `branch-alias` y las constraints `^0.5` de los hermanos cuando corresponda.
 5. `git push origin main` y `git push origin vx.y.z`. Packagist se autoactualiza por el hook de GitHub; no hace falta publicar a mano.
 6. Verificar con una instalación limpia en un temp dir: `composer require freddymx/ai-kit-core:<versión>` y `php artisan ai-kit:install` en un proyecto Laravel 12/13 con PHP 8.5.

@@ -431,6 +431,9 @@ Existing installs need the new table: `php artisan migrate` (the package ships
 | `AI_KIT_API_KEY_AUTH_DECAY_MINUTES` | `1` | Failed-authentication window |
 | `AI_KIT_API_KEY_TOUCH_INTERVAL` | `60` | Min seconds between `last_used_at` writes |
 | `AI_KIT_CONVERSATIONS_SCOPE` | `user` | `user` = own threads only; `all` = whole log (trusted guard only) |
+| `AI_KIT_URL_ALLOW_PRIVATE` | `false` | Allow URL ingestion of private/loopback hosts (SSRF guard off) |
+| `AI_KIT_URL_MAX_REDIRECTS` | `3` | Max redirect hops; each one is re-validated |
+| `AI_KIT_URL_MAX_BYTES` | `10000000` | Reject URL responses larger than this (after download) |
 
 ```bash
 curl -X POST https://your-app.test/api/ai-kit/v1/ask \
@@ -457,7 +460,9 @@ php artisan mcp:start ai-kit
 ```
 
 Set `AI_KIT_MCP_WEB=true` to also register an HTTP transport route
-(`config('ai-kit.mcp.web_route')`, guarded by `mcp.web_middleware`).
+(`config('ai-kit.mcp.web_route')`, guarded by `mcp.web_middleware`). Setting
+`AI_KIT_MCP_COLLECTION` pins the server to one knowledge base: the tools ignore
+the client's collection argument.
 
 ### Examples
 
