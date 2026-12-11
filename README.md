@@ -502,6 +502,12 @@ $result->citations;   // [{document_title, chunk_index, score, content}, ...]
 $result->usage;       // {in, out, total}
 ```
 
+## Security
+
+Report vulnerabilities privately via [SECURITY.md](SECURITY.md). It also
+documents the API key model, its limits, and a hardening checklist for
+deployers (dependency patching, panel access, tenancy, URL ingestion, MCP).
+
 ## Testing
 
 The suite runs **offline with no API keys** — LLM calls use the AI SDK's fakes, embeddings use a deterministic in-memory double.

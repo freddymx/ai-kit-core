@@ -26,14 +26,14 @@ Importante: el **vendor de Composer es `freddymx`** (el namespace PHP sigue sien
 
 - **PHP** `^8.5`; Laravel `12|13` (`illuminate/contracts`, `database`, `support`, `http`, `bus` `^12.0|^13.0`).
 - **`laravel/ai: ^1.4`** (lock actual: `v1.4.1`) — agentes, providers, embeddings, conversaciones y tool calling.
-- **`laravel/prompts: ^0.3.6`** (installer y comandos interactivos); **`smalot/pdfparser: ^2.7`** (extracción PDF).
+- **`laravel/prompts: ^0.3.6`** (installer y comandos interactivos); **`smalot/pdfparser: ^2.15`** (extracción PDF; el mínimo subió por los advisories de DoS de 2.14 y anteriores).
 - **Dev:** `pestphp/pest: ^5.0`, `orchestra/testbench: ^10.0|^11.0`, `laravel/mcp: ^1.0` (también en `suggest`, requerido solo si `features.mcp` está activo), `laravel/pao: ^1.1` (sin uso en código).
 - **DB:** 5 migraciones propias (4 de creación + `000005` que agrega `tenant_id` a `ai_kit_settings`); tablas `ai_kit_collections`, `ai_kit_documents`, `ai_kit_chunks`, `ai_kit_settings`; las conversaciones usan las tablas del SDK (`agent_conversations`, `agent_conversation_messages`).
 - Tests offline: sin API keys — LLM con fakes del SDK y embeddings con un double determinístico (`tests/Support/FakeEmbedder.php`).
 
 ## 4. Estado actual
 
-Versión publicada: **v0.5.0** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
+Versión publicada: **v0.5.1** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
 
 Capacidades implementadas:
 
