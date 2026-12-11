@@ -33,7 +33,7 @@ Importante: el **vendor de Composer es `freddymx`** (el namespace PHP sigue sien
 
 ## 4. Estado actual
 
-Versión publicada: **v0.5.3** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
+Versión publicada: **v0.5.4** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
 
 Capacidades implementadas:
 
@@ -44,7 +44,7 @@ Capacidades implementadas:
 - **API de RAG con API keys:** superficie `{prefix}/v1` (`ask`, `ask/stream`, `search`) autenticada por token (`Authorization: Bearer` o `X-Api-Key`), con keys scoped a colecciones por tenant. Solo se persiste el hash SHA-256; el token se muestra una vez al crearlo/rotarlo. Gestión vía `ai-kit:key` y el resource de Filament. Ingesta por URL con guard SSRF (`UrlGuard`: solo http(s), rangos privados bloqueados, redirects revalidados por hop, límite de bytes).
 - **Settings resolver con DB sobre `.env`:** `AiSettings` es la source of truth; `AiProviderResolver::applyToConfig()` publica los valores efectivos en config en cada request.
 
-Tests: **145 passed / 503 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
+Tests: **150 passed / 518 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
 
 ## 5. Estructura del código
 
@@ -186,6 +186,9 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 - **SSRF en ingesta por URL:** `UrlGuard` valida esquema http(s), resuelve A/AAAA y rechaza loopback/privados/link-local/reservados (`FILTER_FLAG_NO_PRIV_RANGE|NO_RES_RANGE`). `IngestionService::fetchUrl()` sigue redirects a mano (`withoutRedirecting`) y revalida cada hop, así que un host público no puede rebotar a `169.254.169.254`. `allow_private` (default false) habilita KBs internas. El límite de bytes se aplica después de bajar el body: para un techo duro hace falta egress/proxy.
 - **MCP: `default_collection` es un pin, no un default:** si está seteado, `McpCollection::resolve()` ignora el argumento del cliente. Sin pin, el cliente puede nombrar cualquier colección (por diseño), por eso el transporte web debe quedar detrás de auth propia.
 - **Gate del resource de keys:** `ApiKeyResource::canManage()` consulta la ability `manage-ai-kit-api-keys` contra `Filament::auth()->user()`; si no está definida, el límite es el acceso al panel (igual que el resto de resources). `Gate::allows` con usuario null siempre deniega, por eso se resuelve contra el guard del panel.
+- **Límite de `ask` separado del general:** `ai-kit-api-key-ask` es un limiter propio (10/min default) montado por ruta en `routes/api-key.php`; el general (`ai-kit-api-key`) queda para `search`. El bucket es el id de la key (`apiKeyBucket()`), no la IP. `ask_max_attempts=0` devuelve `Limit::none()`.
+- **Rotar una key revocada se rechaza:** `ApiKeyService::rotate()` tira `InvalidArgumentException` si `revoked_at` no es null (antes la reactivaba en silencio); el comando y el resource ocultan la acción. Borrar queda habilitado solo para keys revocadas, para no perder la auditoría.
+- **`/usage` scoped por usuario:** `UsageStats::totals()/daily()` aceptan un participante opcional y filtran por `participant_type`/`participant_id`; `UsageController` usa el mismo `api.conversations_scope` que las conversaciones (default `user`, `all` para operadores). Los widgets del panel siguen usando los agregados globales.
 - **Reindexado detectable por embedding model:** cada chunk guarda `embedding_model`; cambiar `AI_KIT_EMBED_MODEL` no invalida lo ya indexado silenciosamente. `ai-kit:document reindex {id}` permite re-embedder de forma explícita.
 - **SDK 1.x:** las conversaciones se scoping por `participant_type` / `participant_id` (ya no `user_id`), y `ConsistentConversationStore` se basa en la columna `steps` del SDK. Un tool call sin respuesta no se persiste; el SDK repara el historial en el siguiente run.
 - **Borrado sin FK cascade:** la migración del SDK no pone `ON DELETE CASCADE` en `agent_conversation_messages.conversation_id`. `AiKitServiceProvider::boot()` registra `Conversation::deleting()` para borrar los mensajes con `ConversationMessage::query()->where('conversation_id', ...)->delete()`. Así cualquier `->delete()` del modelo (servicio, Filament, código de app) limpia los mensajes; el servicio solo borra la conversación y confía en el evento, evitando un doble borrado.
@@ -196,7 +199,7 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 
 Checklist antes de publicar:
 
-1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 145 passed / 503 assertions en el estado actual.
+1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 150 passed / 518 assertions en el estado actual.
 2. `composer validate` (sin errores).
 3. Revisar que `features.api` / `features.mcp` siguen funcionando con los flags en `false` y `true`, incluida la superficie `/v1` (401 sin key, 403 por colección no permitida, 429 al superar el throttle) y que el guard de URL bloquee rangos privados.
 4. Tag semver en 0.x: **patch** para fixes (`0.5.0 → 0.5.1`), **minor** para features (`0.5.0 → 0.6.0`); recordar actualizar `branch-alias` y las constraints `^0.5` de los hermanos cuando corresponda.

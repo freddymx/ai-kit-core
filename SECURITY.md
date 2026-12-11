@@ -29,12 +29,14 @@ When `features.api` is enabled, ai-kit exposes `{api.prefix}/v1` (`ask`,
 - **Statelessness.** The v1 surface does not persist conversations, so a key
   cannot read another client's history through the API.
 - **Rate limiting.** Authenticated requests are throttled per key id
-  (`api_keys.throttle`, 60 requests/minute by default). Failed
-  authentications are counted per client IP and return `429` after
-  `auth_failures` (30) in `auth_decay_minutes` (1), so unauthenticated traffic
-  cannot force an unbounded stream of key lookups.
-- **Revocation.** `revoke` sets `revoked_at`; `rotate` issues a new token and
-  reactivates a revoked key. Deleting a key removes the audit trail, so prefer
+  (`api_keys.throttle`, 60 requests/minute by default). `ask` and `ask/stream`
+  add a tighter bucket (`ask_max_attempts`, 10/minute by default) because each
+  answer spends LLM tokens. Failed authentications are counted per client IP and
+  return `429` after `auth_failures` (30) in `auth_decay_minutes` (1), so
+  unauthenticated traffic cannot force an unbounded stream of key lookups.
+- **Revocation.** `revoke` sets `revoked_at` and a revoked key cannot be
+  rotated (that would silently reactivate it) or used. Deleting a key removes
+  the audit trail — the panel only offers delete on revoked keys; prefer
   revoking.
 
 `ApiKeyService` and `ai-kit:key` never log a token; only `new`/`rotate` print it
@@ -62,11 +64,11 @@ once to standard output.
   ingestion can be opted into with `AI_KIT_URL_ALLOW_PRIVATE=true`. Residual
   risk: DNS rebinding between the check and the request, and the byte limit is
   enforced after download — use network egress rules for hard guarantees.
-- **The JSON API's conversation endpoints are user-scoped by default.**
-  `GET /conversations` and `/conversations/{id}` only return the authenticated
-  user's own threads (404 for anyone else's id). Setting
-  `AI_KIT_CONVERSATIONS_SCOPE=all` restores the whole-log view — only do that
-  behind a trusted operator guard.
+- **The JSON API's conversation and usage endpoints are user-scoped by
+  default.** `GET /conversations`, `/conversations/{id}` and `/usage` only
+  return the authenticated user's own threads and token aggregates (404 for
+  anyone else's id). Setting `AI_KIT_CONVERSATIONS_SCOPE=all` restores the
+  whole-log view — only do that behind a trusted operator guard.
 - **MCP.** The HTTP transport is guarded by your configured middleware
   (`ai-kit.mcp.web_middleware`). Setting `ai-kit.mcp.default_collection`
   **pins** the knowledge base: the tools ignore the client's argument. Without a
@@ -84,4 +86,6 @@ below their advisory fixes and allowed Filament `< 5.12.1`; `0.5.1` raised those
 floors. `0.5.2` scoped the JSON API conversations to the authenticated user,
 failed closed on keys without a tenant when tenancy is enabled, and rate limited
 failed key authentication per IP. `0.5.3` adds the URL ingestion guard, the
-`manage-ai-kit-api-keys` panel gate and MCP collection pinning.
+`manage-ai-kit-api-keys` panel gate and MCP collection pinning. `0.5.4` adds a
+separate ask rate limit, scopes `/usage` per user, and refuses to rotate revoked
+keys.

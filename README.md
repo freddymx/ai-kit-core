@@ -391,7 +391,7 @@ GET   /collections/{slug}/documents  list
 POST  /collections/{slug}/documents  { url | text | file, title?, sync? } → ingest
 GET   /conversations                 own threads (+ token totals)
 GET   /conversations/{id}            own thread + per-message tokens
-GET   /usage?days=30                 totals + daily series
+GET   /usage?days=30                 own totals + daily series (`all` scope: global)
 ```
 
 #### API keys (RAG endpoints)
@@ -426,7 +426,9 @@ Existing installs need the new table: `php artisan migrate` (the package ships
 | `AI_KIT_API_KEY_PREFIX` | `aik_` | Prefix prepended to generated tokens (also the display prefix) |
 | `AI_KIT_API_KEY_HEADER` | `X-Api-Key` | Alternative header to `Authorization: Bearer` |
 | `AI_KIT_API_KEY_MAX_ATTEMPTS` | `60` | Requests per window **per key** (`0` disables throttling) |
+| `AI_KIT_API_KEY_ASK_MAX_ATTEMPTS` | `10` | Tighter per-key limit for `ask`/`ask/stream` (`0` disables) |
 | `AI_KIT_API_KEY_DECAY_MINUTES` | `1` | Throttle window length |
+| `AI_KIT_API_KEY_ASK_DECAY_MINUTES` | `1` | Ask throttle window length |
 | `AI_KIT_API_KEY_AUTH_FAILURES` | `30` | Failed key authentications per IP before `429` (`0` disables) |
 | `AI_KIT_API_KEY_AUTH_DECAY_MINUTES` | `1` | Failed-authentication window |
 | `AI_KIT_API_KEY_TOUCH_INTERVAL` | `60` | Min seconds between `last_used_at` writes |
@@ -447,7 +449,8 @@ and the request omits `collection`, that one is used; with several allowed the
 client must choose (422). Requests for a collection the key is not scoped to get
 a **403**. Revoked/expired/unknown keys get a **401**. With tenancy enabled, the
 key's tenant becomes the active tenant for the request. Each key is rate limited
-on its own bucket (`api_keys.throttle`, 60 requests/minute by default).
+on its own bucket (`api_keys.throttle`, 60 requests/minute by default; `ask` and
+`ask/stream` use a tighter 10/minute bucket).
 
 ### MCP server (optional)
 
