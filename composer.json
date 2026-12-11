@@ -20,7 +20,7 @@
         "illuminate/bus": "^12.0|^13.0",
         "laravel/ai": "^1.4",
         "laravel/prompts": "^0.3.6",
-        "smalot/pdfparser": "^2.7"
+        "smalot/pdfparser": "^2.15"
     },
     "require-dev": {
         "laravel/mcp": "^1.0",
