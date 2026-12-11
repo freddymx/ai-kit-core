@@ -28,10 +28,11 @@ When `features.api` is enabled, ai-kit exposes `{api.prefix}/v1` (`ask`,
   every collection/chunk query is scoped to it.
 - **Statelessness.** The v1 surface does not persist conversations, so a key
   cannot read another client's history through the API.
-- **Rate limiting.** Requests are throttled per key id (`api_keys.throttle`,
-  60 requests/minute by default). Failed authentication happens before the
-  limiter, so **401 responses are not rate limited** — put a coarse IP limit in
-  front if the endpoint is publicly reachable.
+- **Rate limiting.** Authenticated requests are throttled per key id
+  (`api_keys.throttle`, 60 requests/minute by default). Failed
+  authentications are counted per client IP and return `429` after
+  `auth_failures` (30) in `auth_decay_minutes` (1), so unauthenticated traffic
+  cannot force an unbounded stream of key lookups.
 - **Revocation.** `revoke` sets `revoked_at`; `rotate` issues a new token and
   reactivates a revoked key. Deleting a key removes the audit trail, so prefer
   revoking.
@@ -56,10 +57,11 @@ once to standard output.
   `url` (and the panel's *Add from URL*) fetches arbitrary http(s) URLs from the
   server, including internal addresses. Do not expose that endpoint to
   untrusted clients; restrict egress at the network level if it is reachable.
-- **The JSON API's conversation endpoints are not per-user scoped.** `GET
-  /conversations` and `/conversations/{id}` return every stored conversation to
-  any authenticated guard user. Only expose them to trusted operators, or add
-  your own scoping middleware.
+- **The JSON API's conversation endpoints are user-scoped by default.**
+  `GET /conversations` and `/conversations/{id}` only return the authenticated
+  user's own threads (404 for anyone else's id). Setting
+  `AI_KIT_CONVERSATIONS_SCOPE=all` restores the whole-log view — only do that
+  behind a trusted operator guard.
 - **MCP.** The HTTP transport is guarded by your configured middleware
   (`ai-kit.mcp.web_middleware`). Set `ai-kit.mcp.default_collection` to pin the
   knowledge base; otherwise clients may name any collection.
@@ -71,5 +73,7 @@ once to standard output.
 
 Security fixes land on the latest `0.5.x` line and are released as patch
 versions. Version `0.5.0` pinned `smalot/pdfparser` and `league/commonmark`
-below their advisory fixes and allowed Filament `< 5.12.1`; upgrade to `0.5.1`
-or later.
+below their advisory fixes and allowed Filament `< 5.12.1`; `0.5.1` raised those
+floors. `0.5.2` scopes the JSON API conversations to the authenticated user,
+fails closed on keys without a tenant when tenancy is enabled, and rate limits
+failed key authentication per IP.

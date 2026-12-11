@@ -33,7 +33,7 @@ Importante: el **vendor de Composer es `freddymx`** (el namespace PHP sigue sien
 
 ## 4. Estado actual
 
-Versión publicada: **v0.5.1** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
+Versión publicada: **v0.5.2** (tag en `HEAD`). `dev-main` tiene branch alias `0.5.x-dev`.
 
 Capacidades implementadas:
 
@@ -44,7 +44,7 @@ Capacidades implementadas:
 - **API de RAG con API keys:** superficie `{prefix}/v1` (`ask`, `ask/stream`, `search`) autenticada por token (`Authorization: Bearer` o `X-Api-Key`), con keys scoped a colecciones por tenant. Solo se persiste el hash SHA-256; el token se muestra una vez al crearlo/rotarlo. Gestión vía `ai-kit:key` y el resource de Filament.
 - **Settings resolver con DB sobre `.env`:** `AiSettings` es la source of truth; `AiProviderResolver::applyToConfig()` publica los valores efectivos en config en cada request.
 
-Tests: **120 passed / 439 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
+Tests: **131 passed / 465 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
 
 ## 5. Estructura del código
 
@@ -180,6 +180,9 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 - **El token de API no es recuperable:** se persiste `hash('sha256', $token)`; ni el panel ni la CLI pueden volver a mostrarlo. `rotate` es la salida (y des-revoca la key). La notificación persistente del alta/rotación en Filament es la única copia en claro.
 - **Orden auth → throttle:** en `{prefix}/v1` el middleware es `['api', 'ai-kit.api-key', 'throttle:ai-kit-api-key']`; el limiter necesita la key en `$request->attributes` para bucketear por id (no por IP). `RateLimiter::for()` se registra en `boot()` y su closure lee `config('ai-kit.api_keys.throttle.*')` en cada request, así que cambiar el límite en runtime surte efecto sin re-bootear.
 - **Tenant de la key:** el middleware activa `AiKit::setTenant($key->tenant_id)` solo si tenancy está habilitada y la key tiene tenant, y restaura el anterior en `finally` (workers/Octane). Sin tenant en la key, el request usa el tenant ya activo.
+- **Conversaciones del JSON API scoped por usuario:** `ConversationController` filtra por `participant_type`/`participant_id` (`Conversation::participantType/Key`) y devuelve 404 para hilos ajenos. `api.conversations_scope=all` es la única forma de exponer el log completo (solo para guards de operador); el resource de Filament no se toca porque tiene su propia autorización.
+- **API keys fail-closed sin tenant:** con tenancy activa, `ApiKeyService::create()` tira `InvalidArgumentException` si no hay tenant (ni `--tenant`), y `AuthenticateApiKey` responde 403 a keys con `tenant_id = null`. Evita que una key global resuelva colecciones cross-tenant.
+- **Fallos de autenticación limitados por IP:** el middleware cuenta cada 401 por `ip` (30/min default, `api_keys.throttle.auth_failures`) y devuelve 429; el limiter por key solo se aplica a requests autenticados. Los tests fijan `cache.default=array` para que los contadores no se filtren entre casos.
 - **Reindexado detectable por embedding model:** cada chunk guarda `embedding_model`; cambiar `AI_KIT_EMBED_MODEL` no invalida lo ya indexado silenciosamente. `ai-kit:document reindex {id}` permite re-embedder de forma explícita.
 - **SDK 1.x:** las conversaciones se scoping por `participant_type` / `participant_id` (ya no `user_id`), y `ConsistentConversationStore` se basa en la columna `steps` del SDK. Un tool call sin respuesta no se persiste; el SDK repara el historial en el siguiente run.
 - **Borrado sin FK cascade:** la migración del SDK no pone `ON DELETE CASCADE` en `agent_conversation_messages.conversation_id`. `AiKitServiceProvider::boot()` registra `Conversation::deleting()` para borrar los mensajes con `ConversationMessage::query()->where('conversation_id', ...)->delete()`. Así cualquier `->delete()` del modelo (servicio, Filament, código de app) limpia los mensajes; el servicio solo borra la conversación y confía en el evento, evitando un doble borrado.
@@ -190,7 +193,7 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 
 Checklist antes de publicar:
 
-1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 120 passed / 439 assertions en el estado actual.
+1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 131 passed / 465 assertions en el estado actual.
 2. `composer validate` (sin errores).
 3. Revisar que `features.api` / `features.mcp` siguen funcionando con los flags en `false` y `true`, incluida la superficie `/v1` (401 sin key, 403 por colección no permitida, 429 al superar el throttle).
 4. Tag semver en 0.x: **patch** para fixes (`0.5.0 → 0.5.1`), **minor** para features (`0.5.0 → 0.6.0`); recordar actualizar `branch-alias` y las constraints `^0.5` de los hermanos cuando corresponda.

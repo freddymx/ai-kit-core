@@ -389,8 +389,8 @@ POST  /collections                   { name, slug?, description? }
 GET   /collections/{slug}            + stats
 GET   /collections/{slug}/documents  list
 POST  /collections/{slug}/documents  { url | text | file, title?, sync? } → ingest
-GET   /conversations                 list (+ token totals)
-GET   /conversations/{id}            thread + per-message tokens
+GET   /conversations                 own threads (+ token totals)
+GET   /conversations/{id}            own thread + per-message tokens
 GET   /usage?days=30                 totals + daily series
 ```
 
@@ -427,7 +427,10 @@ Existing installs need the new table: `php artisan migrate` (the package ships
 | `AI_KIT_API_KEY_HEADER` | `X-Api-Key` | Alternative header to `Authorization: Bearer` |
 | `AI_KIT_API_KEY_MAX_ATTEMPTS` | `60` | Requests per window **per key** (`0` disables throttling) |
 | `AI_KIT_API_KEY_DECAY_MINUTES` | `1` | Throttle window length |
+| `AI_KIT_API_KEY_AUTH_FAILURES` | `30` | Failed key authentications per IP before `429` (`0` disables) |
+| `AI_KIT_API_KEY_AUTH_DECAY_MINUTES` | `1` | Failed-authentication window |
 | `AI_KIT_API_KEY_TOUCH_INTERVAL` | `60` | Min seconds between `last_used_at` writes |
+| `AI_KIT_CONVERSATIONS_SCOPE` | `user` | `user` = own threads only; `all` = whole log (trusted guard only) |
 
 ```bash
 curl -X POST https://your-app.test/api/ai-kit/v1/ask \
