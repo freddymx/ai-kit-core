@@ -71,21 +71,28 @@ once to standard output.
   whole-log view — only do that behind a trusted operator guard.
 - **MCP.** The HTTP transport is guarded by your configured middleware
   (`ai-kit.mcp.web_middleware`). Setting `ai-kit.mcp.default_collection`
-  **pins** the knowledge base: the tools ignore the client's argument. Without a
-  pin, clients may name any collection, so set the pin before exposing the
-  transport.
+  **pins** the knowledge base: the tools ignore the client's argument and the
+  skill list only contains that collection. Without a pin, clients may name any
+  collection, so set the pin before exposing the transport.
+- **MCP skills expose collection metadata.** With `features.mcp` on, the server
+  advertises one skill per visible knowledge base (name, description, document
+  count). With tenancy enabled and no active tenant, **no skill is exposed**
+  (a global list would leak other tenants' collections); skills are also
+  filtered by the collection pin. `list_collections` follows the same rules and
+  only adds the skill URIs when the client declares the Skills extension.
 - **Settings.** Provider keys edited in the Filament settings page are stored
   encrypted with `APP_KEY` and masked by `AiProviderResolver::effective()`.
   Rotating `APP_KEY` makes stored keys unreadable (re-enter them).
 
 ## Supported versions
 
-Security fixes land on the latest `0.5.x` line and are released as patch
+Security fixes land on the latest `0.6.x` line and are released as patch
 versions. Version `0.5.0` pinned `smalot/pdfparser` and `league/commonmark`
 below their advisory fixes and allowed Filament `< 5.12.1`; `0.5.1` raised those
 floors. `0.5.2` scoped the JSON API conversations to the authenticated user,
 failed closed on keys without a tenant when tenancy is enabled, and rate limited
-failed key authentication per IP. `0.5.3` adds the URL ingestion guard, the
-`manage-ai-kit-api-keys` panel gate and MCP collection pinning. `0.5.4` adds a
-separate ask rate limit, scopes `/usage` per user, and refuses to rotate revoked
-keys.
+failed key authentication per IP. `0.5.3` added the URL ingestion guard, the
+`manage-ai-kit-api-keys` panel gate and MCP collection pinning. `0.5.4` added a
+separate ask rate limit, scoped `/usage` per user and refused to rotate revoked
+keys. `0.6.0` adds DB-backed MCP skills (tenant/pin scoped) and the client
+extension gate on `list_collections`, and requires `laravel/mcp ^1.4`.

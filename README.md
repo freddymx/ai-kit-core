@@ -105,7 +105,7 @@ references need updating.
 
 ```bash
 composer remove solution-forest/ai-kit-core
-composer require freddymx/ai-kit-core:^0.5
+composer require freddymx/ai-kit-core:^0.6
 ```
 
 The old package remains on Packagist at v0.2.x for existing installations.
@@ -460,17 +460,26 @@ on its own bucket (`api_keys.throttle`, 60 requests/minute by default; `ask` and
 ### MCP server (optional)
 
 Expose ai-kit to MCP clients (Claude Desktop, IDE agents). Requires
-`composer require laravel/mcp`, then `AI_KIT_MCP=true`. Tools: `search_knowledge_base`,
-`ask_knowledge_base`, `list_collections`, `ingest_url`. Serve over stdio:
+`composer require laravel/mcp:^1.4`, then `AI_KIT_MCP=true`. Tools:
+`search_knowledge_base`, `ask_knowledge_base`, `list_collections`, `ingest_url`.
+Serve over stdio:
 
 ```bash
 php artisan mcp:start ai-kit
 ```
 
+Each knowledge base is also exposed as an MCP **skill**
+(`skill://kb-{slug}/SKILL.md`) through the Skills extension, so clients can
+discover what a collection covers and how to query it. `list_collections`
+includes the skill name/URI only for clients that declare the extension. Skills
+are scoped to the active tenant and to the configured collection pin; with
+tenancy enabled and no active tenant, none are exposed.
+
 Set `AI_KIT_MCP_WEB=true` to also register an HTTP transport route
 (`config('ai-kit.mcp.web_route')`, guarded by `mcp.web_middleware`). Setting
 `AI_KIT_MCP_COLLECTION` pins the server to one knowledge base: the tools ignore
-the client's collection argument.
+the client's collection argument and the skill list only contains that
+collection.
 
 ### Examples
 

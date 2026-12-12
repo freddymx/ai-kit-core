@@ -296,9 +296,17 @@ guards `/chat`, `/search`, `/collections`, `/documents`, `/conversations` and
 
 ### MCP
 
-When `AI_KIT_MCP_COLLECTION` is set, MCP tools are pinned to that collection and
-ignore the client's argument. Without a pin, clients may name any collection, so
-do not expose the HTTP transport to untrusted users.
+Requires `laravel/mcp:^1.4` and `AI_KIT_MCP=true`. The server exposes
+`search_knowledge_base`, `ask_knowledge_base`, `list_collections` and
+`ingest_url`, plus **one skill per knowledge base** (`skill://kb-{slug}/SKILL.md`)
+through the Skills extension, so clients can discover each collection and how to
+query it. Skills and `list_collections` are tenant-aware: with tenancy enabled
+and no active tenant nothing is listed, and `AI_KIT_MCP_COLLECTION` pins both the
+tools and the skill list. `list_collections` only adds the skill URIs for clients
+that declare the extension (`clientSupportsExtension`).
+
+Without a pin, clients may name any collection, so do not expose the HTTP
+transport to untrusted users.
 
 ## Integration checklist
 

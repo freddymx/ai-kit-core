@@ -13,8 +13,8 @@ El flujo de trabajo típico es `composer require freddymx/ai-kit-core` → `php 
 | Paquete | Rol | Requisitos sobre los otros |
 | --- | --- | --- |
 | `freddymx/ai-kit-core` (este) | Ingestion, retrieval, agents + CLI, HTTP API, MCP | base de la suite, sin dependencias de los otros dos |
-| `freddymx/ai-kit-ui-livewire` | Componente chat Livewire 4 | `freddymx/ai-kit-core: ^0.5` |
-| `freddymx/ai-kit-filament` | Panel admin Filament v5 | `freddymx/ai-kit-core: ^0.5` **y** `freddymx/ai-kit-ui-livewire: ^0.5` |
+| `freddymx/ai-kit-ui-livewire` | Componente chat Livewire 4 | `freddymx/ai-kit-core: ^0.6` |
+| `freddymx/ai-kit-filament` | Panel admin Filament v5 | `freddymx/ai-kit-core: ^0.6` **y** `freddymx/ai-kit-ui-livewire: ^0.6` |
 
 El punto compartido es la capa de servicios: `ChatService`, `CollectionService` y `DocumentService`. Las 4 "caras" (UI, CLI, HTTP API, MCP) llaman exactamente los mismos servicios, así que el comportamiento RAG es idéntico sin importar el entrypoint. `AiKitServiceProvider` registra los bindings (contratos `Retriever`/`VectorIndex`, `Embedder`, `Chunker`, `TextExtractor`, `ConversationStore`), los comandos y las superficies opcionales.
 
@@ -33,7 +33,7 @@ Importante: el **vendor de Composer es `freddymx`** (el namespace PHP sigue sien
 
 ## 4. Estado actual
 
-Versión publicada: **v0.5.4** (último tag; `main` puede tener commits de documentación después). `dev-main` tiene branch alias `0.5.x-dev`.
+Versión publicada: **v0.6.0** (último tag; `main` puede tener commits de documentación después). `dev-main` tiene branch alias `0.6.x-dev`.
 
 Capacidades implementadas:
 
@@ -44,7 +44,7 @@ Capacidades implementadas:
 - **API de RAG con API keys:** superficie `{prefix}/v1` (`ask`, `ask/stream`, `search`) autenticada por token (`Authorization: Bearer` o `X-Api-Key`), con keys scoped a colecciones por tenant. Solo se persiste el hash SHA-256; el token se muestra una vez al crearlo/rotarlo. Gestión vía `ai-kit:key` y el resource de Filament. Ingesta por URL con guard SSRF (`UrlGuard`: solo http(s), rangos privados bloqueados, redirects revalidados por hop, límite de bytes).
 - **Settings resolver con DB sobre `.env`:** `AiSettings` es la source of truth; `AiProviderResolver::applyToConfig()` publica los valores efectivos en config en cada request.
 
-Tests: **150 passed / 518 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
+Tests: **159 passed / 533 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
 
 ## 5. Estructura del código
 
@@ -64,7 +64,7 @@ src/
 ├── Http/Controllers/             # Chat, Collection, Conversation, Usage, ApiKey
 ├── Http/Middleware/              # AuthenticateApiKey (Bearer / X-Api-Key)
 ├── Ingestion/                    # IngestionService + Jobs/ (ExtractText, ChunkDocument, EmbedChunks)
-├── Mcp/ + Mcp/Tools/             # AiKitServer + search/ask/list/ingest tools
+├── Mcp/ + Mcp/Tools/             # AiKitServer + search/ask/list/ingest tools; KnowledgeBaseSkills (una skill por collection)
 ├── Models/ + Models/Concerns/    # Collection, Document, Chunk, AiSettings, ApiKey
 ├── Pipeline/                     # orquestación del pipeline de ingesta
 ├── Retrieval/                    # AbstractRetriever, SqliteVecRetriever, PgVectorRetriever
@@ -144,7 +144,7 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 
 `composer.lock` está gitignoreado en los tres paquetes: en CI se corre `composer update --prefer-dist --no-interaction --no-progress` en vez de `install`. El workflow `.github/workflows/tests.yml` se dispara con `release: [published]` y `workflow_dispatch`, sobre PHP `8.5`, con extensiones `zip, sqlite3, pdo_sqlite` (no corre en cada push).
 
-**Cambios transversales:** publicar siempre en orden **core → ui-livewire → filament**. En 0.x, el caret `^0.5` **no incluye 0.6** — los tres paquetes deben moverse juntos y actualizar constraints a `^0.5` en el mismo release. Los tags de la suite se publican por separado en cada repo.
+**Cambios transversales:** publicar siempre en orden **core → ui-livewire → filament**. En 0.x, el caret `^0.6` **no incluye 0.7** — los tres paquetes deben moverse juntos y actualizar constraints a `^0.6` en el mismo release. Los tags de la suite se publican por separado en cada repo.
 
 ## 8. Comandos y flujos clave
 
@@ -191,6 +191,8 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 - **Límite de `ask` separado del general:** `ai-kit-api-key-ask` es un limiter propio (10/min default) montado por ruta en `routes/api-key.php`; el general (`ai-kit-api-key`) queda para `search`. El bucket es el id de la key (`apiKeyBucket()`), no la IP. `ask_max_attempts=0` devuelve `Limit::none()`.
 - **Rotar una key revocada se rechaza:** `ApiKeyService::rotate()` tira `InvalidArgumentException` si `revoked_at` no es null (antes la reactivaba en silencio); el comando y el resource ocultan la acción. Borrar queda habilitado solo para keys revocadas, para no perder la auditoría.
 - **`/usage` scoped por usuario:** `UsageStats::totals()/daily()` aceptan un participante opcional y filtran por `participant_type`/`participant_id`; `UsageController` usa el mismo `api.conversations_scope` que las conversaciones (default `user`, `all` para operadores). Los widgets del panel siguen usando los agregados globales.
+- **Skills MCP dinámicas:** `KnowledgeBaseSkills::skills()` arma una `Skill::make('kb-{slug}', …)` por collection desde la DB. `AiKitServer::boot()` las carga antes de que `Server::start()` detecte y anuncie la extensión Skills (`skills/list` y `skills/get`). Si tenancy está activa y no hay tenant, devuelve `[]` (no filtra colecciones ajenas); con `ai-kit.mcp.default_collection` seteado, solo lista la colección pinneada. Cualquier error de DB degrada a “sin skills”, nunca rompe el arranque.
+- **Gate de extensión en tools:** `ListCollectionsTool` consulta `$request->clientSupportsExtension(Extension::Skills)`; solo agrega `skill: {name, uri}` a cada collection si el cliente declaró la extensión. `list_collections` usa `KnowledgeBaseSkills::collections()` para heredar el fail-closed de tenancy y el pin (antes usaba `CollectionService::all()` sin scoping). Requiere `laravel/mcp:^1.4`.
 - **Reindexado detectable por embedding model:** cada chunk guarda `embedding_model`; cambiar `AI_KIT_EMBED_MODEL` no invalida lo ya indexado silenciosamente. `ai-kit:document reindex {id}` permite re-embedder de forma explícita.
 - **SDK 1.x:** las conversaciones se scoping por `participant_type` / `participant_id` (ya no `user_id`), y `ConsistentConversationStore` se basa en la columna `steps` del SDK. Un tool call sin respuesta no se persiste; el SDK repara el historial en el siguiente run.
 - **Borrado sin FK cascade:** la migración del SDK no pone `ON DELETE CASCADE` en `agent_conversation_messages.conversation_id`. `AiKitServiceProvider::boot()` registra `Conversation::deleting()` para borrar los mensajes con `ConversationMessage::query()->where('conversation_id', ...)->delete()`. Así cualquier `->delete()` del modelo (servicio, Filament, código de app) limpia los mensajes; el servicio solo borra la conversación y confía en el evento, evitando un doble borrado.
@@ -201,10 +203,10 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 
 Checklist antes de publicar:
 
-1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 150 passed / 518 assertions en el estado actual.
+1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 159 passed / 533 assertions en el estado actual.
 2. `composer validate` (sin errores).
 3. Revisar que `features.api` / `features.mcp` siguen funcionando con los flags en `false` y `true`, incluida la superficie `/v1` (401 sin key, 403 por colección no permitida, 429 al superar el throttle) y que el guard de URL bloquee rangos privados.
-4. Tag semver en 0.x: **patch** para fixes (`0.5.0 → 0.5.1`), **minor** para features (`0.5.0 → 0.6.0`); recordar actualizar `branch-alias` y las constraints `^0.5` de los hermanos cuando corresponda.
+4. Tag semver en 0.x: **patch** para fixes (`0.6.0 → 0.6.1`), **minor** para features (`0.6.0 → 0.7.0`); recordar actualizar `branch-alias` y las constraints `^0.6` de los hermanos cuando corresponda.
 5. `git push origin main` y `git push origin vx.y.z`. Packagist se autoactualiza por el hook de GitHub; no hace falta publicar a mano.
 6. Verificar con una instalación limpia en un temp dir: `composer require freddymx/ai-kit-core:<versión>` y `php artisan ai-kit:install` en un proyecto Laravel 12/13 con PHP 8.5.
 
@@ -217,4 +219,4 @@ El workflow de CI corre al publicar el release, así que conviene confirmar que 
 - El **costo de `pricing` es estimado** (tarifas $ por 1M tokens en `config/ai-kit.php`); los modelos sin entrada explícita caen en `default` con costo 0.
 - `laravel/pao` está en `require-dev` pero **no se usa en ningún archivo de `src/`, `tests/`, `config/`, `database/` ni `routes/`**.
 - La UI de Livewire y el panel Filament son paquetes separados: esta guía cubre el core y sus superficies headless, no el detalle de esos componentes.
-- Esta guía refleja el estado del repo al **10/12/2026**. Después de cada release conviene revisarla, sobre todo la versión publicada y el resultado de los tests.
+- Esta guía refleja el estado del repo al **12/12/2026**. Después de cada release conviene revisarla, sobre todo la versión publicada y el resultado de los tests.

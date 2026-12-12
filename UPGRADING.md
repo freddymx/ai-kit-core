@@ -1,23 +1,43 @@
 # Upgrading
 
-The ai-kit suite is released as independent packages on the `0.5.x` line:
+The ai-kit suite is released as independent packages on the `0.6.x` line:
 
 | Package | Current | Requires |
 |---|---|---|
-| `freddymx/ai-kit-core` | `0.5.4` | PHP 8.5, Laravel 12/13 |
-| `freddymx/ai-kit-ui-livewire` | `0.5.1` | `ai-kit-core:^0.5` |
-| `freddymx/ai-kit-filament` | `0.5.3` | `ai-kit-core:^0.5`, `ai-kit-ui-livewire:^0.5`, Filament `^5.12.1` |
+| `freddymx/ai-kit-core` | `0.6.0` | PHP 8.5, Laravel 12/13 |
+| `freddymx/ai-kit-ui-livewire` | `0.6.0` | `ai-kit-core:^0.6` |
+| `freddymx/ai-kit-filament` | `0.6.0` | `ai-kit-core:^0.6`, `ai-kit-ui-livewire:^0.6`, Filament `^5.12.1` |
 
-In 0.x the caret treats a minor as breaking, so all three stay on `^0.5`.
-Patch releases are independent: core `0.5.4` works with filament `0.5.3` and
-ui `0.5.1`.
+In 0.x the caret treats a minor as breaking, so all three stay on `^0.6`.
+Patch releases are independent.
 
 ```bash
-composer require freddymx/ai-kit-core:^0.5 freddymx/ai-kit-ui-livewire:^0.5 freddymx/ai-kit-filament:^0.5
+composer require freddymx/ai-kit-core:^0.6 freddymx/ai-kit-ui-livewire:^0.6 freddymx/ai-kit-filament:^0.6
 php artisan migrate
 php artisan config:clear        # if you cache config
 composer audit
 ```
+
+## 0.6.0 — 2026-12-12 (core; ui-livewire and filament 0.6.0 are lockstep)
+
+**Added**
+- MCP **skills**: one skill per knowledge base (`skill://kb-{slug}/SKILL.md`),
+  built from the database when the MCP server starts, via the Skills extension
+  (`laravel/mcp ^1.4`). Clients that support it can discover what each
+  collection covers and how to query it.
+- `list_collections` includes the skill name/URI only for clients that declare
+  the Skills extension (`clientSupportsExtension`).
+- `laravel/mcp` floor raised to `^1.4` (dev + suggest).
+
+**Changed**
+- MCP skill and collection listing is tenant-aware: with tenancy enabled and no
+  active tenant, no collection or skill is exposed (fail closed); a configured
+  `AI_KIT_MCP_COLLECTION` pin limits both the tools and the skill list.
+
+**Action**
+- `composer require ...:^0.6` (all three packages together).
+- If you enable MCP, install `laravel/mcp:^1.4`.
+- No changes for the HTTP API, the panel or the keys.
 
 ## 0.5.4 — 2026-12-11 (core)
 
@@ -125,6 +145,8 @@ Feature release: the key-authenticated RAG API and the panel resource.
 | URL ingestion blocks private hosts | core 0.5.3 | enforced | `AI_KIT_URL_ALLOW_PRIVATE=true` |
 | MCP collection pinned when configured | core 0.5.3 | pin | unset `AI_KIT_MCP_COLLECTION` |
 | Ask bucket | core 0.5.4 | 10/min | `AI_KIT_API_KEY_ASK_MAX_ATTEMPTS=0` |
+| MCP skills per collection | core 0.6.0 | enabled with MCP | disable MCP, set the pin or a tenant |
+| MCP listing tenant-scoped | core 0.6.0 | enforced | run with an active tenant |
 | Rotate refuses revoked keys | core 0.5.4 | enforced | none |
 | Panel: explicit scope toggle | filament 0.5.3 | all bases | toggle off + pick collections |
 | Panel: delete only revoked keys | filament 0.5.3 | enforced | none |
