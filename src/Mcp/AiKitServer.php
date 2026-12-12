@@ -14,7 +14,11 @@ use SolutionForest\AiKit\Mcp\Tools\SearchKnowledgeBaseTool;
  * ai-kit as a Model Context Protocol server, so MCP clients (Claude Desktop,
  * IDE agents) can search and chat over your knowledge bases.
  *
- * Requires laravel/mcp. Registered by AiKitServiceProvider only when
+ * The server exposes one skill per knowledge base (Skills extension) so clients
+ * can discover what each collection covers; tenants and the configured
+ * collection pin are respected.
+ *
+ * Requires laravel/mcp ^1.4. Registered by AiKitServiceProvider only when
  * config('ai-kit.features.mcp') is enabled. Serve stdio:
  *
  *   php artisan mcp:start ai-kit
@@ -40,4 +44,13 @@ final class AiKitServer extends Server
         ListCollectionsTool::class,
         IngestUrlTool::class,
     ];
+
+    /**
+     * Laravel MCP calls this once when the server starts (before advertising
+     * capabilities), which is the hook for the dynamic, DB-backed skills.
+     */
+    protected function boot(): void
+    {
+        $this->skills = KnowledgeBaseSkills::skills();
+    }
 }
