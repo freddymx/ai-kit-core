@@ -6,7 +6,7 @@ The ai-kit suite is released as independent packages on the `0.6.x` line:
 |---|---|---|
 | `freddymx/ai-kit-core` | `0.6.0` | PHP 8.5, Laravel 12/13 |
 | `freddymx/ai-kit-ui-livewire` | `0.6.0` | `ai-kit-core:^0.6` |
-| `freddymx/ai-kit-filament` | `0.6.0` | `ai-kit-core:^0.6`, `ai-kit-ui-livewire:^0.6`, Filament `^5.12.1` |
+| `freddymx/ai-kit-filament` | `0.6.1` | `ai-kit-core:^0.6`, `ai-kit-ui-livewire:^0.6`, Filament `^5.12.1` |
 
 In 0.x the caret treats a minor as breaking, so all three stay on `^0.6`.
 Patch releases are independent.
@@ -17,6 +17,18 @@ php artisan migrate
 php artisan config:clear        # if you cache config
 composer audit
 ```
+
+## 0.6.1 — 2026-12-12 (filament)
+
+**Added**
+- A **Kit versions** table on the AI Settings page (collapsed section) and at
+  the bottom of the Analytics dashboard, listing the installed `ai-kit-core`,
+  `ai-kit-ui-livewire` and `ai-kit-filament` versions plus PHP, Laravel and
+  Filament, read from Composer's runtime API. Path installs show `dev-main`
+  with the short commit.
+
+**Action**
+- None; `composer update` picks it up within `^0.6`.
 
 ## 0.6.0 — 2026-12-12 (core; ui-livewire and filament 0.6.0 are lockstep)
 
