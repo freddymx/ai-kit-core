@@ -4,19 +4,56 @@ The ai-kit suite is released as independent packages on the `0.6.x` line:
 
 | Package | Current | Requires |
 |---|---|---|
-| `freddymx/ai-kit-core` | `0.6.0` | PHP 8.5, Laravel 12/13 |
-| `freddymx/ai-kit-ui-livewire` | `0.6.0` | `ai-kit-core:^0.6` |
-| `freddymx/ai-kit-filament` | `0.6.1` | `ai-kit-core:^0.6`, `ai-kit-ui-livewire:^0.6`, Filament `^5.12.1` |
+| `freddymx/ai-kit-core` | `0.7.0` | PHP 8.5, Laravel 12/13 |
+| `freddymx/ai-kit-ui-livewire` | `0.7.0` | `ai-kit-core:^0.7` |
+| `freddymx/ai-kit-filament` | `0.7.0` | `ai-kit-core:^0.7`, `ai-kit-ui-livewire:^0.7`, Filament `^5.12.1` |
 
-In 0.x the caret treats a minor as breaking, so all three stay on `^0.6`.
+In 0.x the caret treats a minor as breaking, so all three stay on `^0.7`.
 Patch releases are independent.
 
 ```bash
-composer require freddymx/ai-kit-core:^0.6 freddymx/ai-kit-ui-livewire:^0.6 freddymx/ai-kit-filament:^0.6
+composer require freddymx/ai-kit-core:^0.7 freddymx/ai-kit-ui-livewire:^0.7 freddymx/ai-kit-filament:^0.7
 php artisan migrate
 php artisan config:clear        # if you cache config
 composer audit
 ```
+
+## 0.7.0 — 2026-12-29 (core; ui-livewire and filament 0.7.0 are lockstep)
+
+**Added**
+- **Deterministic prompt guard** on every chat message (no LLM, no network):
+  `PromptGuard` intercepts the input in `ChatService::ask()` and `stream()` —
+  so the Livewire UI, CLI, HTTP API and MCP server are all protected — and scans
+  for the most common deceptive signatures (OWASP LLM01/LLM07): instruction
+  overrides, system-prompt extraction, role hijacks/jailbreaks, delimiter and
+  role-tag spoofing, secret exfiltration, indirect/RAG injection and authority
+  impersonation, in English and Spanish.
+- Obfuscation normalization before matching: Unicode/zero-width characters,
+  leetspeak, letter spacing, URL/Base64/hex decoding.
+- Retrieved context is sanitized in both RAG modes before reaching the model:
+  `ContextInjector` (inject mode) and `SearchKnowledgeBase` output (tool mode),
+  plus neutralization of `<context>`/`</context>` wrapper escapes.
+- New config key `ai-kit.guard.*`: `enabled`, `action` (`sanitize` default or
+  `block`), `replacement` (`[filtered]` default), `refusal` and `extra_patterns`
+  for custom PCRE rules. Env vars: `AI_KIT_GUARD_ENABLED`,
+  `AI_KIT_GUARD_ACTION`, `AI_KIT_GUARD_REPLACEMENT`, `AI_KIT_GUARD_REFUSAL`.
+
+**Changed**
+- `ChatService` constructor now takes `PromptGuard` (bound in
+  `AiKitServiceProvider`; no action needed unless you instantiate it manually).
+- `ContextInjector` and `SearchKnowledgeBase` take `PromptGuard` and clean
+  titles/passages before delivery.
+
+**Action**
+- `composer require ...:^0.7` (all three packages together).
+- The guard is **enabled by default** in `sanitize` mode: offending sentences are
+  replaced with `[filtered]` and the request continues. To refuse without calling
+  the model, set `AI_KIT_GUARD_ACTION=block`. To disable entirely, set
+  `AI_KIT_GUARD_ENABLED=false`.
+- Review `AI_KIT_GUARD_EXTRA_PATTERNS` / `config('ai-kit.guard.extra_patterns')`
+  if you want deployment-specific rules (pattern-based detection covers known
+  signatures; unknown paraphrases can slip through).
+- No migration required.
 
 ## 0.6.1 — 2026-12-12 (filament)
 
