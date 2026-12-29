@@ -9,6 +9,7 @@ use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 use SolutionForest\AiKit\Contracts\Retriever;
 use SolutionForest\AiKit\Data\RetrievalOptions;
+use SolutionForest\AiKit\Pipeline\PromptGuard;
 use Stringable;
 
 /**
@@ -58,13 +59,17 @@ final class SearchKnowledgeBase implements Tool
             ], JSON_THROW_ON_ERROR);
         }
 
+        // Tool output is untrusted context for the model: strip deceptive
+        // instructions from titles and passages before returning them.
+        $guard = app(PromptGuard::class);
+
         return json_encode([
             'results' => $results->map(fn ($chunk) => [
-                'document_title' => $chunk->documentTitle,
+                'document_title' => $guard->sanitizeContext($chunk->documentTitle),
                 'document_id' => $chunk->documentId,
                 'chunk_index' => $chunk->chunkIndex,
                 'score' => round($chunk->score, 4),
-                'content' => $chunk->content,
+                'content' => $guard->sanitizeContext($chunk->content),
             ])->values()->all(),
         ], JSON_THROW_ON_ERROR);
     }

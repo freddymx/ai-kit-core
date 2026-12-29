@@ -44,6 +44,7 @@ use SolutionForest\AiKit\Extraction\PlainTextExtractor;
 use SolutionForest\AiKit\Extraction\WordExtractor;
 use SolutionForest\AiKit\Http\Middleware\AuthenticateApiKey;
 use SolutionForest\AiKit\Models\ApiKey;
+use SolutionForest\AiKit\Pipeline\PromptGuard;
 use SolutionForest\AiKit\Retrieval\PgVectorRetriever;
 use SolutionForest\AiKit\Retrieval\SqliteVecRetriever;
 use SolutionForest\AiKit\Services\ApiKeyService;
@@ -62,6 +63,8 @@ final class AiKitServiceProvider extends ServiceProvider
         $this->app->singleton(AiProviderResolver::class);
 
         $this->app->singleton(ConversationService::class);
+
+        $this->app->singleton(PromptGuard::class);
 
         $this->app->singleton(ApiKeyService::class);
 

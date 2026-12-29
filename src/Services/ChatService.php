@@ -4,11 +4,20 @@ declare(strict_types=1);
 
 namespace SolutionForest\AiKit\Services;
 
+use Illuminate\Support\Str;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\StreamableAgentResponse;
+use Laravel\Ai\Streaming\Events\StreamEnd;
+use Laravel\Ai\Streaming\Events\StreamStart;
+use Laravel\Ai\Streaming\Events\TextDelta;
+use Laravel\Ai\Streaming\Events\TextEnd;
+use Laravel\Ai\Streaming\Events\TextStart;
 use SolutionForest\AiKit\Agents\RagAgent;
 use SolutionForest\AiKit\AiKit;
 use SolutionForest\AiKit\Data\ChatResult;
 use SolutionForest\AiKit\Pipeline\ContextInjector;
+use SolutionForest\AiKit\Pipeline\PromptGuard;
 
 /**
  * The single entry point for "ask a question against a knowledge base".
@@ -16,11 +25,17 @@ use SolutionForest\AiKit\Pipeline\ContextInjector;
  * Every surface — the Livewire component, CLI, HTTP API, and MCP server — goes
  * through here, so RAG mode handling, conversation persistence, citations, and
  * usage extraction live in exactly one place.
+ *
+ * The deterministic PromptGuard sits at this boundary: it scans each message
+ * and cleans both the prompt and any retrieved context before they reach the
+ * model (no LLM involved).
  */
 final class ChatService
 {
-    public function __construct(private readonly ContextInjector $injector)
-    {
+    public function __construct(
+        private readonly ContextInjector $injector,
+        private readonly PromptGuard $guard,
+    ) {
     }
 
     /**
@@ -36,6 +51,15 @@ final class ChatService
         ?string $agentClass = null,
     ): ChatResult {
         $collection ??= (string) config('ai-kit.default_collection', 'default');
+
+        $inspection = $this->guard->evaluate($message);
+
+        if ($inspection->blocked) {
+            return new ChatResult(answer: $this->guard->refusal(), conversationId: $conversationId);
+        }
+
+        $message = $inspection->text;
+
         $agent = $this->makeAgent($agentClass, $collection);
 
         $citations = $this->citationsFor($message, $collection, $agent->tenantId());
@@ -68,6 +92,15 @@ final class ChatService
         ?string $agentClass = null,
     ): StreamableAgentResponse {
         $collection ??= (string) config('ai-kit.default_collection', 'default');
+
+        $inspection = $this->guard->evaluate($message);
+
+        if ($inspection->blocked) {
+            return $this->blockedStream();
+        }
+
+        $message = $inspection->text;
+
         $agent = $this->makeAgent($agentClass, $collection);
 
         if ($user !== null) {
@@ -98,6 +131,33 @@ final class ChatService
         return $agent->mode() === 'inject'
             ? $this->injector->inject($message, $collection, $agent->tenantId())
             : $message;
+    }
+
+    /**
+     * A refusal shaped like a real stream, so every consumer (SSE API, Livewire
+     * UI, CLI) can render it without an exception path or an LLM call.
+     */
+    private function blockedStream(): StreamableAgentResponse
+    {
+        $text = $this->guard->refusal();
+        $invocationId = (string) Str::uuid7();
+
+        return new StreamableAgentResponse(
+            $invocationId,
+            function () use ($text, $invocationId): array {
+                $messageId = (string) Str::ulid();
+                $now = time();
+
+                return [
+                    (new StreamStart((string) Str::ulid(), 'ai-kit', 'prompt-guard', $now))->withInvocationId($invocationId),
+                    (new TextStart((string) Str::ulid(), $messageId, $now))->withInvocationId($invocationId),
+                    (new TextDelta((string) Str::ulid(), $messageId, $text, $now))->withInvocationId($invocationId),
+                    (new TextEnd((string) Str::ulid(), $messageId, $now))->withInvocationId($invocationId),
+                    (new StreamEnd((string) Str::ulid(), 'stop', new TextUsage(), $now))->withInvocationId($invocationId),
+                ];
+            },
+            new Meta(provider: 'ai-kit', model: 'prompt-guard'),
+        );
     }
 
     private function makeAgent(?string $agentClass, string $collection): RagAgent

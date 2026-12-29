@@ -533,6 +533,20 @@ Report vulnerabilities privately via [SECURITY.md](SECURITY.md). It also
 documents the API key model, its limits, and a hardening checklist for
 deployers (dependency patching, panel access, tenancy, URL ingestion, MCP).
 
+### Prompt guard (deterministic, no AI)
+
+Every chat message passes through `PromptGuard`, an inline gateway in
+`ChatService` that runs **without an LLM or network call**. It scans for the
+most common deceptive signatures (OWASP LLM01/LLM07: instruction overrides,
+system-prompt extraction, role hijacks/jailbreaks, delimiter spoofing, secret
+exfiltration, indirect/RAG injection, authority impersonation), normalizes
+common obfuscation (Unicode/zero-width, leetspeak, letter spacing,
+URL/Base64/hex), and sanitizes retrieved context in both RAG modes before it
+reaches the model. By default offending sentences are replaced with
+`[filtered]` and the request continues; set `AI_KIT_GUARD_ACTION=block` to
+refuse without calling the model, or `AI_KIT_GUARD_ENABLED=false` to disable.
+Add your own rules under `config('ai-kit.guard.extra_patterns')`.
+
 ## Testing
 
 The suite runs **offline with no API keys** — LLM calls use the AI SDK's fakes, embeddings use a deterministic in-memory double.

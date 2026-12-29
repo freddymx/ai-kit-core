@@ -43,8 +43,9 @@ Capacidades implementadas:
 - Streaming (`RagAgent::stream()`, SSE en el API), citations por título de documento, conversation persistence con `ConsistentConversationStore`, `UsageStats` + pricing estimado, multi-tenancy (`tenant_id` nullable en cada tabla), HTTP API opcional, MCP server opcional.
 - **API de RAG con API keys:** superficie `{prefix}/v1` (`ask`, `ask/stream`, `search`) autenticada por token (`Authorization: Bearer` o `X-Api-Key`), con keys scoped a colecciones por tenant. Solo se persiste el hash SHA-256; el token se muestra una vez al crearlo/rotarlo. Gestión vía `ai-kit:key` y el resource de Filament. Ingesta por URL con guard SSRF (`UrlGuard`: solo http(s), rangos privados bloqueados, redirects revalidados por hop, límite de bytes).
 - **Settings resolver con DB sobre `.env`:** `AiSettings` es la source of truth; `AiProviderResolver::applyToConfig()` publica los valores efectivos en config en cada request.
+- **Prompt guard determinístico (chat):** `PromptGuard` intercepta en `ChatService` (`ask`/`stream`) cada mensaje, escanea los patrones de inyección/engaño más comunes (OWASP LLM01/LLM07, EN/ES, con normalización de Unicode/leet/espaciado/URL/Base64/hex) y depura el contexto recuperado en ambos modos RAG antes de enviarlo al modelo. Sin LLM ni red; modo `sanitize` (default) o `block`; config `ai-kit.guard.*`.
 
-Tests: **159 passed / 533 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
+Tests: **251 passed / 686 assertions** (`vendor/bin/pest`). Hay **1 warning menor** en el output de Pest, sin detalle expuesto ni en la salida estándar ni con `--display-warnings`.
 
 ## 5. Estructura del código
 
@@ -66,7 +67,7 @@ src/
 ├── Ingestion/                    # IngestionService + Jobs/ (ExtractText, ChunkDocument, EmbedChunks)
 ├── Mcp/ + Mcp/Tools/             # AiKitServer + search/ask/list/ingest tools; KnowledgeBaseSkills (una skill por collection)
 ├── Models/ + Models/Concerns/    # Collection, Document, Chunk, AiSettings, ApiKey
-├── Pipeline/                     # orquestación del pipeline de ingesta
+├── Pipeline/                     # ContextInjector + PromptGuard (gateway determinístico del chat)
 ├── Retrieval/                    # AbstractRetriever, SqliteVecRetriever, PgVectorRetriever
 ├── Services/                     # ChatService, CollectionService, DocumentService, ApiKeyService
 ├── Support/                      # AiProviderResolver, AiSettings, UsageStats, UrlGuard (SSRF), helpers
@@ -198,12 +199,13 @@ Los repos hermanos viven al mismo nivel: `../ai-kit-ui-livewire` y `../ai-kit-fi
 - **Borrado sin FK cascade:** la migración del SDK no pone `ON DELETE CASCADE` en `agent_conversation_messages.conversation_id`. `AiKitServiceProvider::boot()` registra `Conversation::deleting()` para borrar los mensajes con `ConversationMessage::query()->where('conversation_id', ...)->delete()`. Así cualquier `->delete()` del modelo (servicio, Filament, código de app) limpia los mensajes; el servicio solo borra la conversación y confía en el evento, evitando un doble borrado.
 - **Propiedad en el borrado:** `conversationBelongsTo()` NO está en el contrato `ConversationStore` del SDK, sino en `Laravel\Ai\Contracts\VerifiesConversationOwnership` (implementado por `DatabaseConversationStore`). `ConversationService` comprueba `instanceof` antes de llamarlo: un store custom que solo implemente `ConversationStore` no puede acreditar propiedad y por eso no se le permite borrar.
 - **Token usage compat:** se leen `input_tokens` / `output_tokens` del SDK 1.x, con fallback a `prompt_tokens` / `completion_tokens` de filas escritas por 0.x (`UsageStats`).
+- **Prompt guard sin LLM:** `PromptGuard` (`Pipeline/`) es determinístico: normaliza una copia para escanear (NFKC, quita invisibles, minúsculas, leet, colapsa espacios, une letras espaciadas) y prueba variantes URL/Base64/hex solo si decodifican a texto imprimible; una oración que matchea se reemplaza por `[filtered]`. `sanitizeContext()` además neutraliza `<context>`/`</context>` para que un chunk no rompa el wrapper. En modo `block`, `ask()` devuelve un `ChatResult` de rechazo y `stream()` un `StreamableAgentResponse` con un único delta, sin llamar al modelo. `extra_patterns` son cuerpos PCRE sin delimitadores (case-insensitive + Unicode); patrones inválidos se ignoran.
 
 ## 10. Verificación y publicación
 
 Checklist antes de publicar:
 
-1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 159 passed / 533 assertions en el estado actual.
+1. `vendor/bin/pest` en el paquete (y en los hermanos si el cambio es transversal) — 251 passed / 686 assertions en el estado actual.
 2. `composer validate` (sin errores).
 3. Revisar que `features.api` / `features.mcp` siguen funcionando con los flags en `false` y `true`, incluida la superficie `/v1` (401 sin key, 403 por colección no permitida, 429 al superar el throttle) y que el guard de URL bloquee rangos privados.
 4. Tag semver en 0.x: **patch** para fixes (`0.6.0 → 0.6.1`), **minor** para features (`0.6.0 → 0.7.0`); recordar actualizar `branch-alias` y las constraints `^0.6` de los hermanos cuando corresponda.

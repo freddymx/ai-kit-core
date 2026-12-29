@@ -105,6 +105,33 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Prompt guard (deterministic, no LLM)
+    |--------------------------------------------------------------------------
+    |
+    | Inline gateway on the chat path. Every user message is scanned for the
+    | most common deceptive / prompt-injection patterns (instruction overrides,
+    | system-prompt extraction, role hijacks, delimiter spoofing, secret
+    | exfiltration, indirect/RAG injection, encoded payloads) and retrieved
+    | context is sanitized before it reaches the model. Purely pattern-based —
+    | no AI call, no network.
+    |
+    | "action": "sanitize" replaces offending sentences with "replacement" and
+    | continues; "block" refuses the request without calling the model.
+    |
+    | "extra_patterns": additional PCRE bodies (no delimiters), keyed by rule
+    | id, matched case-insensitively with Unicode support.
+    |
+    */
+    'guard' => [
+        'enabled' => (bool) env('AI_KIT_GUARD_ENABLED', true),
+        'action' => env('AI_KIT_GUARD_ACTION', 'sanitize'),
+        'replacement' => env('AI_KIT_GUARD_REPLACEMENT', '[filtered]'),
+        'refusal' => 'I cannot process that request.',
+        'extra_patterns' => [],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Embeddings
     |--------------------------------------------------------------------------
     |
